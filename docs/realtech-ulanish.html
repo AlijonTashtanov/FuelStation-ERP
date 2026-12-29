@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Real-Tech kolonkani ulash</title>
+<meta name="claude:search" content="Rasmli qo'llanma: USB–RS485 adapterni Real-Tech yoqilg'i kolonkasining boshqaruv platasidagi A RS485 B klemmasiga ulash, kolonkada Wayne DART protokolini va manzillarni sozlash, Benzin ERP'da pistoletlarni kiritish. Simlash sxemalari, probe buyruqlari va nosozliklar jadvali bor. Ulanish yo'riqnomasi, wiring guide.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d12,#e6e9f4);--zone:light-dark(#eef2ff,#111832);--line:light-dark(#d3daee,#27314f);--panel:light-dark(#f5f7fc,#1a2238);--panel2:light-dark(#e4e9f6,#232d4a);--cobalt:#1240e0;--link:light-dark(#1240e0,#8aa2ff);--pcb:#1d6a44;--pcb2:#1f4fae;--term:#2b9a4a;--a:#ee7a1e;--b:light-dark(#f6c597,#f0b077)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:'Space Grotesk',Inter,sans-serif;font-weight:600;line-height:1.1}
+h1{font-size:clamp(32px,5vw,48px);margin:0 0 14px}
+h2{font-size:clamp(24px,3vw,32px);margin:0 0 16px}
+h3{font-size:19px;margin:0 0 8px}
+p{max-width:70ch;margin:0 0 12px}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--cobalt);color:#fff}
+.top p{font-size:17px}
+.top .note{font-size:15px;opacity:.88;margin:0}
+nav{display:flex;gap:4px;padding:8px max(5vw,16px);border-bottom:1px solid var(--line);white-space:nowrap;overflow-x:auto}
+nav a{flex:none;color:var(--link);text-decoration:none;padding:0 12px;border-radius:8px;min-height:44px;display:inline-flex;align-items:center}
+nav a:hover,nav a:focus-visible{background:var(--zone);outline:none}
+.zone{background:var(--zone)}
+figure{margin:0}
+.fig{overflow-x:auto}
+.fig svg{display:block;width:100%;min-width:680px;height:auto;color:var(--ink)}
+figcaption{margin-top:14px;font-size:15px;max-width:80ch}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin:28px 0 0}
+.facts div{background:var(--bg);padding:16px 18px}
+.facts dt{font-size:14px;opacity:.75}
+.facts dd{margin:4px 0 0;font:600 20px/1.25 'Space Grotesk',Inter,sans-serif}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:28px 48px}
+ul,ol{padding-left:22px;margin:0}
+li{margin-bottom:10px;max-width:70ch}
+.cmd{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 6px 6px 14px;margin:8px 0;max-width:760px}
+.cmd code{flex:1;font:15px/1.4 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+button.copy{flex:none;font:600 14px Inter,sans-serif;min-height:44px;padding:0 14px;border-radius:6px;border:1px solid var(--link);background:var(--bg);color:var(--link);cursor:pointer}
+button.copy:focus-visible{outline:3px solid var(--a);outline-offset:2px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;font-size:14px}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.95em}
+.small{font-size:14px;opacity:.8}
+/* drawing */
+.s{fill:none;stroke:currentColor;stroke-width:2}
+.pn{fill:var(--panel);stroke:currentColor;stroke-width:2}
+.pn2{fill:var(--panel2);stroke:currentColor;stroke-width:2}
+.scr{fill:var(--cobalt)}
+.disp{fill:#0b1a12}
+.dig{fill:#5df08a;font:600 19px ui-monospace,Consolas,monospace}
+.dl{fill:#8fd9a8;font:12px Inter,sans-serif}
+.pcb{fill:var(--pcb);stroke:currentColor;stroke-width:1.5}
+.pcb2{fill:var(--pcb2);stroke:currentColor;stroke-width:1.5}
+.chip{fill:#1b1b1f}
+.term{fill:var(--term);stroke:#14532b;stroke-width:1.5}
+.sc{fill:#dedede;stroke:#555;stroke-width:1.5}
+.slot{stroke:#555;stroke-width:2}
+.wa{fill:none;stroke:var(--a);stroke-width:5;stroke-linecap:round}
+.wb{fill:none;stroke:var(--b);stroke-width:5;stroke-linecap:round}
+.wbs{fill:none;stroke:var(--a);stroke-width:5;stroke-dasharray:5 10}
+.lead{fill:none;stroke:currentColor;stroke-width:1.5;stroke-dasharray:5 5}
+.box{fill:var(--bg);stroke:var(--link);stroke-width:2}
+.floor{stroke:var(--line);stroke-width:3}
+.dot{fill:currentColor}
+.t{fill:currentColor;font:15px Inter,sans-serif}
+.tb{fill:currentColor;font:600 17px 'Space Grotesk',Inter,sans-serif}
+.ts{fill:currentColor;font:14px Inter,sans-serif;opacity:.8}
+.tw{fill:#fff;font:600 14px Inter,sans-serif}
+.tws{fill:#fff;font:12px Inter,sans-serif}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:9em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:8.5em;margin-inline-start:-9em;white-space:normal;opacity:.75}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band top">
+  <div class="wrap">
+    <h1>Real-Tech kolonkani ulash</h1>
+    <p>Ikki sim yetadi: adapterning <b>A</b> klemmasi platadagi <b>A</b> ga, <b>B</b> esa <b>B</b> ga ulanadi. Keyin kolonka klaviaturasida «Wayne Dart» protokoli va har pistoletga alohida manzil tanlanadi. Oxirida ERP'da har pistolet alohida qator qilib kiritiladi.</p>
+    <p class="note">Sxemalar loyiha yozuvlari (Bluesky LT-B Pro plata) bo'yicha chizilgan. Men sizning platangizni ko'rmaganman, klemma joyi boshqacha bo'lishi mumkin. DART drayveri hali haqiqiy kolonkada sinalmagan, shuning uchun birinchi ulanishni probe bilan tekshiramiz.</p>
+  </div>
+</header>
+
+<nav aria-label="Bo'limlar">
+  <a href="#xavfsizlik">Ochishdan oldin</a>
+  <a href="#simlar">Simlar</a>
+  <a href="#zanjir">3 plata</a>
+  <a href="#sozlama">Kolonka sozlamasi</a>
+  <a href="#tekshirish">Kompyuterda tekshirish</a>
+  <a href="#erp">ERP'da kiritish</a>
+  <a href="#muammo">Javob kelmasa</a>
+</nav>
+
+<section class="band zone">
+  <div class="wrap">
+    <figure>
+      <div class="fig">
+        <svg viewBox="0 0 1000 450" role="img" aria-label="Monoblok USB orqali USB-RS485 adapterga, adapter ikki sim bilan kolonka elektron blokidagi platadagi A RS485 B klemmaga ulanadi">
+          <line class="floor" x1="20" y1="410" x2="980" y2="410"/>
+          <!-- monoblock -->
+          <rect class="pn" x="40" y="110" width="210" height="140" rx="10"/>
+          <rect class="scr" x="54" y="124" width="182" height="104" rx="4"/>
+          <text class="tw" x="145" y="160" text-anchor="middle">Benzin ERP</text>
+          <rect x="74" y="176" width="142" height="9" rx="2" fill="#ffffff" opacity=".55"/>
+          <rect x="74" y="192" width="104" height="9" rx="2" fill="#ffffff" opacity=".35"/>
+          <rect x="74" y="208" width="124" height="9" rx="2" fill="#ffffff" opacity=".35"/>
+          <rect class="pn" x="130" y="250" width="30" height="34"/>
+          <rect class="pn" x="95" y="284" width="100" height="10" rx="5"/>
+          <text class="tb" x="145" y="324" text-anchor="middle">Monoblok</text>
+          <text class="ts" x="145" y="344" text-anchor="middle">Benzin ERP ishlaydigan kompyuter</text>
+          <!-- usb cable -->
+          <path class="s" d="M250 214 C 300 214, 280 301, 318 301" stroke-width="4"/>
+          <text class="ts" x="268" y="276">USB</text>
+          <!-- adapter -->
+          <rect class="pn2" x="306" y="294" width="14" height="15" rx="2"/>
+          <rect class="pcb2" x="320" y="284" width="134" height="34" rx="5"/>
+          <text class="tw" x="384" y="306" text-anchor="middle">CH340</text>
+          <rect class="term" x="454" y="285" width="30" height="32" rx="3"/>
+          <circle class="sc" cx="469" cy="295" r="6"/>
+          <circle class="sc" cx="469" cy="309" r="6"/>
+          <text class="tb" x="400" y="346" text-anchor="middle">USB–RS485 adapter</text>
+          <!-- wire labels -->
+          <text class="t" x="470" y="224" text-anchor="end">UTP Cat5e, bitta juftlik</text>
+          <text class="ts" x="470" y="246" text-anchor="end">A — to'q sariq</text>
+          <text class="ts" x="470" y="266" text-anchor="end">B — oq-to'q sariq</text>
+          <!-- callout: inside the electronic head -->
+          <rect class="box" x="316" y="20" width="300" height="180" rx="10"/>
+          <text class="tb" x="332" y="46">Elektron blok ichida</text>
+          <rect class="pcb" x="332" y="58" width="268" height="126" rx="4"/>
+          <rect class="chip" x="352" y="74" width="46" height="46" rx="3"/>
+          <rect class="chip" x="414" y="78" width="34" height="20" rx="2"/>
+          <rect class="chip" x="460" y="78" width="22" height="20" rx="2"/>
+          <text class="tws" x="352" y="172">Bluesky LT-B Pro</text>
+          <text class="tws" x="543" y="138" text-anchor="middle">A  RS485  B</text>
+          <rect class="term" x="506" y="146" width="74" height="30" rx="3"/>
+          <circle class="sc" cx="524" cy="161" r="9"/><line class="slot" x1="518" y1="161" x2="530" y2="161"/>
+          <circle class="sc" cx="562" cy="161" r="9"/><line class="slot" x1="556" y1="161" x2="568" y2="161"/>
+          <!-- wires adapter → board -->
+          <path class="wa" d="M469 295 C 524 295, 524 240, 524 165"/>
+          <path class="wb" d="M469 309 C 562 309, 562 250, 562 165"/>
+          <path class="wbs" d="M469 309 C 562 309, 562 250, 562 165"/>
+          <!-- leader to the dispenser head -->
+          <path class="lead" d="M616 102 H656"/>
+          <circle class="dot" cx="656" cy="102" r="4"/>
+          <!-- dispenser -->
+          <rect class="pn" x="648" y="394" width="244" height="16" rx="3"/>
+          <rect class="pn" x="668" y="168" width="204" height="226"/>
+          <rect class="s" x="688" y="196" width="164" height="170" rx="4"/>
+          <circle class="dot" cx="840" cy="282" r="4"/>
+          <rect class="pn2" x="656" y="36" width="228" height="132" rx="12"/>
+          <rect class="disp" x="684" y="56" width="172" height="34" rx="3"/>
+          <text class="dl" x="692" y="78">so'm</text>
+          <text class="dig" x="846" y="81" text-anchor="end">128 700</text>
+          <rect class="disp" x="684" y="98" width="172" height="34" rx="3"/>
+          <text class="dl" x="692" y="120">litr</text>
+          <text class="dig" x="846" y="123" text-anchor="end">9.90</text>
+          <text class="ts" x="770" y="156" text-anchor="middle">elektron blok</text>
+          <!-- nozzles -->
+          <path class="s" d="M884 150 C 960 170, 950 210, 896 212" stroke-width="3"/>
+          <path class="s" d="M884 156 C 975 190, 965 258, 896 262" stroke-width="3"/>
+          <path class="s" d="M884 162 C 990 210, 980 306, 896 312" stroke-width="3"/>
+          <rect class="pn" x="872" y="196" width="22" height="34" rx="4"/>
+          <rect class="pn" x="872" y="246" width="22" height="34" rx="4"/>
+          <rect class="pn" x="872" y="296" width="22" height="34" rx="4"/>
+          <text class="ts" x="905" y="236">92</text>
+          <text class="ts" x="905" y="286">95</text>
+          <text class="ts" x="905" y="336">DT</text>
+          <text class="tb" x="770" y="438" text-anchor="middle">Real-Tech kolonka</text>
+        </svg>
+      </div>
+      <figcaption>Monoblok USB orqali adapterga ulanadi. Adapterdan chiqqan ikki sim kolonkaning yuqori qismidagi elektron blokka (displeylar orqasi) kirib, boshqaruv platasidagi yashil «A RS485 B» klemmaga qisiladi.</figcaption>
+    </figure>
+    <dl class="facts">
+      <div><dt>Kabel</dt><dd>UTP Cat5e, bitta juftlik</dd></div>
+      <div><dt>Ulanish</dt><dd>A → A, B → B</dd></div>
+      <div><dt>Protokol</dt><dd>Wayne DART, 9600 baud, 8O1</dd></div>
+      <div><dt>Manzil</dt><dd>Har pistoletga alohida, 1–32</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="band" id="xavfsizlik">
+  <div class="wrap">
+    <h2>Ochishdan oldin: xavfsizlik</h2>
+    <div class="two">
+      <ul>
+        <li><b>Benzin kolonkasi portlash xavfi bor hududda turadi.</b> Kolonka ichidagi ishni shunday uskunalarga ruxsatnomasi bor usta bajarsin.</li>
+        <li><b>Plomba.</b> Elektron blok qopqog'ida metrologik plomba bo'lsa, uni o'zingiz buzmang: kolonkaga xizmat ko'rsatuvchi ustani chaqiring.</li>
+        <li><b>Tok.</b> Simni ulayotganda kolonkani tokdan uzing.</li>
+      </ul>
+      <ul>
+        <li><b>Kabel kirishi.</b> Kabelni kolonkadagi mavjud kabel kirish joyidan o'tkazing, yangi teshik ochmang.</li>
+        <li><b>Boshqa tizim.</b> Shu RS485 klemmaga boshqa kassa yoki boshqaruv tizimi ulangan bo'lsa, uni uzing: bitta liniyada ikkita boshqaruvchi ishlamaydi.</li>
+        <li><b>Masofa.</b> Kabelni 220/380 V kabellari bilan bir kanalda yotqizmang. USB uzaytirgich 3–5 metrdan oshmasin: masofani RS-485 tomonda uzaytiring, u yuzlab metrga boradi. Doimiy o'rnatishda ekranlangan juftlik (FTP) ma'qul.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="band zone" id="simlar">
+  <div class="wrap">
+    <h2>Simlar: faqat A va B</h2>
+    <figure>
+      <div class="fig">
+        <svg viewBox="0 0 1000 270" role="img" aria-label="Adapterning A klemmasi to'q sariq sim bilan platadagi A ga, B klemmasi oq-to'q sariq sim bilan platadagi B ga ulanadi, GND ulanmaydi">
+          <text class="tb" x="210" y="40" text-anchor="middle">Adapter klemmasi</text>
+          <rect class="term" x="150" y="60" width="120" height="170" rx="8"/>
+          <circle class="sc" cx="210" cy="100" r="14"/><line class="slot" x1="201" y1="100" x2="219" y2="100"/>
+          <circle class="sc" cx="210" cy="145" r="14"/><line class="slot" x1="201" y1="145" x2="219" y2="145"/>
+          <circle class="sc" cx="210" cy="190" r="14"/><line class="slot" x1="201" y1="190" x2="219" y2="190"/>
+          <text class="t" x="136" y="105" text-anchor="end">A (D+)</text>
+          <text class="t" x="136" y="150" text-anchor="end">B (D−)</text>
+          <text class="t" x="136" y="195" text-anchor="end">GND</text>
+          <path class="wa" d="M224 100 C 480 100, 520 110, 786 110"/>
+          <path class="wb" d="M224 145 C 480 145, 520 170, 786 170"/>
+          <path class="wbs" d="M224 145 C 480 145, 520 170, 786 170"/>
+          <path class="s" d="M224 190 H300"/>
+          <path class="s" d="M304 182 l12 16 m0 -16 l-12 16"/>
+          <text class="ts" x="328" y="195">ulanmaydi</text>
+          <text class="t" x="505" y="92" text-anchor="middle">to'q sariq</text>
+          <text class="t" x="505" y="196" text-anchor="middle">oq-to'q sariq</text>
+          <text class="tb" x="800" y="40" text-anchor="middle">Kolonka platasi</text>
+          <text class="ts" x="800" y="64" text-anchor="middle">yashil «A RS485 B» klemma</text>
+          <rect class="term" x="740" y="80" width="120" height="120" rx="8"/>
+          <circle class="sc" cx="800" cy="110" r="14"/><line class="slot" x1="791" y1="110" x2="809" y2="110"/>
+          <circle class="sc" cx="800" cy="170" r="14"/><line class="slot" x1="791" y1="170" x2="809" y2="170"/>
+          <text class="t" x="874" y="116">A</text>
+          <text class="t" x="874" y="176">B</text>
+        </svg>
+      </div>
+      <figcaption>Adapterda A/B o'rniga D+/D− yoki A+/B− yozilgan bo'lishi mumkin. Javob kelmasa yoki yozuv bo'lmasa, ikki simning o'rnini almashtirib ko'ring: bu hech narsani kuydirmaydi. Juftlik ranglarini hamma joyda bir xil saqlang.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band" id="zanjir">
+  <div class="wrap">
+    <h2>Bitta kolonkada 3 plata: zanjir qilib ulang</h2>
+    <figure>
+      <div class="fig">
+        <svg viewBox="0 0 1000 300" role="img" aria-label="Adapterdan chiqqan A va B simlari plata 1, plata 2 va plata 3 klemmalariga ketma-ket ulanadi, har platada alohida manzil">
+          <rect class="lead" x="226" y="34" width="756" height="246" rx="14"/>
+          <text class="ts" x="244" y="60">Kolonka ichida: bitta RS-485 liniya</text>
+          <rect class="pcb2" x="24" y="150" width="130" height="50" rx="6"/>
+          <text class="tw" x="89" y="180" text-anchor="middle">USB–RS485</text>
+          <rect class="pn" x="250" y="120" width="210" height="136" rx="6"/>
+          <rect class="pn" x="500" y="120" width="210" height="136" rx="6"/>
+          <rect class="pn" x="750" y="120" width="210" height="136" rx="6"/>
+          <rect class="term" x="268" y="126" width="74" height="28" rx="3"/>
+          <rect class="term" x="518" y="126" width="74" height="28" rx="3"/>
+          <rect class="term" x="768" y="126" width="74" height="28" rx="3"/>
+          <path class="wb" d="M154 185 H204 V104 H322 V140 M322 104 H572 V140 M572 104 H822 V140"/>
+          <path class="wbs" d="M154 185 H204 V104 H322 V140 M322 104 H572 V140 M572 104 H822 V140"/>
+          <path class="wa" d="M154 165 H190 V90 H288 V140 M288 90 H538 V140 M538 90 H788 V140"/>
+          <circle class="sc" cx="288" cy="140" r="8"/><circle class="sc" cx="322" cy="140" r="8"/>
+          <circle class="sc" cx="538" cy="140" r="8"/><circle class="sc" cx="572" cy="140" r="8"/>
+          <circle class="sc" cx="788" cy="140" r="8"/><circle class="sc" cx="822" cy="140" r="8"/>
+          <circle class="dot" cx="288" cy="90" r="5"/><circle class="dot" cx="538" cy="90" r="5"/>
+          <circle class="dot" cx="322" cy="104" r="5"/><circle class="dot" cx="572" cy="104" r="5"/>
+          <text class="ts" x="172" y="84">A</text>
+          <text class="ts" x="212" y="122">B</text>
+          <text class="tb" x="270" y="184">Plata 1</text>
+          <text class="t" x="270" y="210">AI-92 · manzil 1</text>
+          <text class="ts" x="270" y="236">pistolet 1</text>
+          <text class="tb" x="520" y="184">Plata 2</text>
+          <text class="t" x="520" y="210">AI-95 · manzil 2</text>
+          <text class="ts" x="520" y="236">pistolet 2</text>
+          <text class="tb" x="770" y="184">Plata 3</text>
+          <text class="t" x="770" y="210">DT · manzil 3</text>
+          <text class="ts" x="770" y="236">pistolet 3</text>
+        </svg>
+      </div>
+      <figcaption>Adapter → plata 1 → plata 2 → plata 3: har klemmaga kiruvchi va chiquvchi sim birga qisiladi. A hamma joyda A ga, B esa B ga. Kolonka ichidagi qisqa masofada 120 Ω terminator shart emas. Mahsulot va manzillar misol uchun berilgan.</figcaption>
+    </figure>
+    <div class="two" style="margin-top:28px">
+      <div>
+        <h3>Manzillar takrorlanmasin</h3>
+        <p>Ikki platada bir xil manzil bo'lsa, ikkalasi bir vaqtda javob berib, liniyani buzadi. ERP ham bitta portda bir xil manzilli ikki pistoletni rad etadi.</p>
+      </div>
+      <div>
+        <h3>Avval bitta plata</h3>
+        <p>Birinchi navbatda faqat plata 1 ni ulab, probe bilan tekshiring. U javob bergach, qolgan ikkitasini zanjirga qo'shib, probe ni qayta ishga tushiring. Shunda nosozlik simdami, manzildami yoki protokoldami, ajratish oson bo'ladi.</p>
+      </div>
+      <div>
+        <h3>Bitta plata ikki pistoletni boshqarsa</h3>
+        <p>Har pistoletga alohida manzil berilishi kerak. Plata ikkalasini bitta manzil ostida «1-pistolet / 2-pistolet» qilib bersa, hozirgi ERP buni qabul qilmaydi va drayverni kengaytirish kerak bo'ladi. Qaysi usul ekanini probe ko'rsatadi.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band zone" id="sozlama">
+  <div class="wrap">
+    <h2>Kolonka klaviaturasida sozlash</h2>
+    <ol>
+      <li><b>Protokol:</b> «Wayne Dart». Protokol tanlanmagan bo'lsa, kolonka nima yuborilsa ham jim turadi.</li>
+      <li><b>Manzil:</b> har plata (pistolet) uchun alohida, masalan 1, 2, 3. Ruxsat etilgan oraliq 1–32.</li>
+      <li><b>Tezlik:</b> menyuda bo'lsa 9600 baud. ERP drayveri 9600 baud, 8 bit, toq juftlik (odd), 1 stop bitda ishlaydi.</li>
+    </ol>
+    <p class="small" style="margin-top:14px">Menyu bandlarining raqamlari va nomlarini bilmayman, ular kolonka qo'llanmasida yoki xizmat ko'rsatuvchi ustada bo'ladi.</p>
+  </div>
+</section>
+
+<section class="band" id="tekshirish">
+  <div class="wrap">
+    <h2>Kompyuterda tekshirish</h2>
+    <div class="two">
+      <div>
+        <h3>1. Adapter COM port bo'lib ko'rinsin</h3>
+        <p>CH340 drayverini o'rnating (Windows ko'pincha o'zi topadi). Qurilmalar dispetcheridagi «Порты (COM и LPT)» yoki «Ports (COM &amp; LPT)» bo'limida «USB-SERIAL CH340 (COM5)» kabi qator chiqadi. Qavsdagi raqam sizning portingiz.</p>
+        <h3 style="margin-top:22px">2. Probe ni ishga tushiring</h3>
+        <p>Probe faqat status so'raydi: quyishga ruxsat bermaydi, dozani o'rnatmaydi, narxga tegmaydi va quyishni to'xtatmaydi.</p>
+      </div>
+      <div>
+        <p class="small">Benzin-erp papkasidagi backend'ga o'ting:</p>
+        <div class="cmd"><code>cd C:\Users\User\Desktop\SILVER\Benzin-erp\backend</code><button class="copy" type="button">Nusxalash</button></div>
+        <p class="small">Adapter qaysi COM ekanini ko'rish:</p>
+        <div class="cmd"><code>node scripts/realtech-probe.cjs --list</code><button class="copy" type="button">Nusxalash</button></div>
+        <p class="small">Barcha protokol va manzillarni sinash (COM5 o'rniga o'zingiznikini yozing):</p>
+        <div class="cmd"><code>node scripts/realtech-probe.cjs COM5</code><button class="copy" type="button">Nusxalash</button></div>
+        <p class="small">Faqat DART'ni sinash:</p>
+        <div class="cmd"><code>node scripts/realtech-probe.cjs COM5 --only dart</code><button class="copy" type="button">Nusxalash</button></div>
+        <p style="margin-top:14px">Javob bergan har bir manzil «pump 1 (ADR 0x50)» ko'rinishida chiqadi. Chiqqan natijani menga yuboring: drayver shunga qarab tasdiqlanadi yoki tuzatiladi.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band zone" id="erp">
+  <div class="wrap">
+    <h2>ERP'da pistoletlarni kiritish</h2>
+    <p><b>Kalonkalar</b> sahifasida <b>Yaratish</b> tugmasini bosib, har pistoletni alohida qator qilib kiriting. Barchasida <b>Kolonka №</b> 1, protokol «Wayne DART (Real-Tech / Bluesky, RS-485)», COM port bir xil bo'ladi.</p>
+    <div class="scroll">
+      <table class="stack">
+        <thead><tr><th>Pistolet №</th><th>Yoqilg'i turi</th><th>Rezervuar</th><th>COM port</th><th>DART manzili</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>AI-92</td><td>AI-92 baki</td><td>COM5</td><td>1</td></tr>
+          <tr><td>2</td><td>AI-95</td><td>AI-95 baki</td><td>COM5</td><td>2</td></tr>
+          <tr><td>3</td><td>DT</td><td>DT baki</td><td>COM5</td><td>3</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small" style="margin-top:10px">Qiymatlar misol. DART manzili kolonka klaviaturasida o'rnatilgan raqamga aynan teng bo'lishi kerak, bak esa shu pistolet sotadigan mahsulotniki bo'lishi shart.</p>
+    <p style="margin-top:16px">Hozirgi lokal sinov muhitida <code>benzin</code> tenanti virtual kolonkalarda ishlaydi, u yerda COM port sifatida SIM1–SIM4 chiqadi. Haqiqiy kolonkani boshqarish uchun terminal adapter ulangan kompyuterda simulyatorsiz ishga tushiriladi.</p>
+  </div>
+</section>
+
+<section class="band" id="muammo">
+  <div class="wrap">
+    <h2>Javob kelmasa</h2>
+    <div class="scroll">
+      <table class="stack">
+        <thead><tr><th>Belgisi</th><th>Nima qilish kerak</th></tr></thead>
+        <tbody>
+          <tr><td>Probe hech qanday javob topmadi</td><td>A va B simlarini almashtiring. Kolonkada «Wayne Dart» protokoli tanlanganini va <code>--list</code> dagi COM raqami to'g'riligini tekshiring.</td></tr>
+          <tr><td>Ba'zi manzillar javob bermaydi</td><td>O'sha platadagi protokol va manzilni, zanjirdagi simlar bo'shab qolmaganini tekshiring.</td></tr>
+          <tr><td>Javoblar tartibsiz, xatoli</td><td>Ikki platada bir xil manzil bo'lishi mumkin, yoki liniyaga boshqa boshqaruvchi (kassa) ulangan.</td></tr>
+          <tr><td>ERP «dart_address_in_use» deydi</td><td>Shu portda shu manzilli boshqa pistolet qatori bor. Manzilni tekshiring.</td></tr>
+          <tr><td>Kolonka javob beradi, lekin ERP noto'g'ri o'qiydi</td><td>Backend sozlamasida <code>DART_TRACE=on</code> qilib qayta ishga tushiring: u har bir kadrni hex ko'rinishida logga yozadi. O'sha logni menga yuboring.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<script>
+{
+  for (const b of document.querySelectorAll('button.copy')) {
+    b.addEventListener('click', async () => {
+      const text = b.parentElement.querySelector('code').textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        b.textContent = "Nusxalandi";
+      } catch {
+        b.textContent = "Nusxalab bo'lmadi";
+      }
+      setTimeout(() => { b.textContent = "Nusxalash"; }, 1600);
+    });
+  }
+}
+</script>
+</body>
+</html>

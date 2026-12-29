@@ -1,0 +1,327 @@
+/* Login screen — scoped styles (CSS Module). Lightweight aurora-glass aesthetic
+   shared across the AZS ERP apps. No background images beyond the vendor logo. */
+
+/* The app has no global box-sizing reset (Radix Themes only resets its own
+   .rt-* components, not bare <input>/<button>). Without this, width:100% +
+   padding + border on the inputs overflows the card to the right and the
+   fields look crooked. Scope the reset to this screen. */
+.screen,
+.screen *,
+.screen *::before,
+.screen *::after {
+  box-sizing: border-box;
+}
+
+.screen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  padding: 24px;
+  overflow: auto;
+  background: #07090d;
+  color: #e8eaed;
+}
+
+/* Soft brand glow. A radial-gradient that fades to transparent already looks
+   blurred, so we drop `filter: blur()` (heavy on RAM) AND the infinite drift
+   animations (constant repaint = CPU). Static, single-paint, near-free. */
+.screen::before,
+.screen::after {
+  content: "";
+  position: fixed;
+  width: 52vmax;
+  height: 52vmax;
+  border-radius: 50%;
+  opacity: 0.2;
+  pointer-events: none;
+  z-index: 0;
+}
+.screen::before {
+  background: radial-gradient(circle at 50% 50%, #f59e0b 0%, transparent 62%);
+  top: -16vmax;
+  left: -12vmax;
+}
+.screen::after {
+  background: radial-gradient(circle at 50% 50%, #3b82f6 0%, transparent 62%);
+  bottom: -18vmax;
+  right: -14vmax;
+}
+
+.grid {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(circle at 50% 40%, #000 0%, transparent 70%);
+  -webkit-mask-image: radial-gradient(circle at 50% 40%, #000 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.card {
+  position: relative;
+  z-index: 1;
+  width: 380px;
+  max-width: 100%;
+  padding: 32px 30px 30px;
+  border-radius: 18px;
+  /* Near-solid surface (no backdrop-filter → no GPU blur cost). */
+  background: rgba(17, 20, 27, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 24px 60px -12px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  animation: rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+.brandRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.lang {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 6px 26px 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(7, 9, 13, 0.6)
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a91a0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>")
+    no-repeat right 8px center;
+  color: #cfd3da;
+  font-size: 12px;
+  cursor: pointer;
+}
+.lang:focus {
+  outline: none;
+  border-color: #f59e0b;
+}
+.lang option {
+  background: #14171e;
+  color: #e8eaed;
+}
+
+/* Tenant chip — shows which AZS (subdomain) you're signing into. Only rendered
+   on a real tenant host; hidden on plain localhost. Glassy card-matched pill with
+   an amber icon tile, station name, and a small product sublabel. */
+.tenant {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 18px 8px 8px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 12px 30px -14px rgba(0, 0, 0, 0.7),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  animation: rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.tenantIcon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: #1a1206;
+  background: linear-gradient(135deg, #fbbf24, #f59e0b);
+  box-shadow: 0 6px 16px -6px rgba(245, 158, 11, 0.7);
+}
+.tenantBody {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.15;
+}
+.tenantName {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #f3f4f6;
+  letter-spacing: 0.2px;
+  text-transform: capitalize;
+}
+.tenantSub {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #8a91a0;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+
+.field {
+  margin-top: 16px;
+}
+.label {
+  display: block;
+  font-size: 12px;
+  color: #9aa0a6;
+  margin-bottom: 6px;
+  font-weight: 500;
+}
+.input {
+  width: 100%;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(7, 9, 13, 0.6);
+  color: #e8eaed;
+  font-size: 14px;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+.input::placeholder {
+  color: #5d646f;
+}
+.input:focus {
+  outline: none;
+  border-color: #f59e0b;
+  background: rgba(7, 9, 13, 0.85);
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2);
+}
+
+/* OTP entry — one cell per digit (mirrors the CEO panel), amber-accented to
+   match this app. The cells flex to fill the card width. */
+.otpRow {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.otpCell {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 54px;
+  text-align: center;
+  font-size: 22px;
+  font-weight: 600;
+  color: #e8eaed;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(7, 9, 13, 0.6);
+  caret-color: #f59e0b;
+  -moz-appearance: textfield;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s, transform 0.1s;
+}
+.otpCell::-webkit-outer-spin-button,
+.otpCell::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.otpCell:focus {
+  outline: none;
+  border-color: #f59e0b;
+  background: rgba(7, 9, 13, 0.9);
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
+  transform: translateY(-1px);
+}
+.otpCellFilled {
+  border-color: rgba(245, 158, 11, 0.5);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.pwWrap {
+  position: relative;
+}
+.pwWrap .input {
+  padding-right: 44px;
+}
+.toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #8a91a0;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+.toggle:hover {
+  color: #e8eaed;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.submit {
+  width: 100%;
+  margin-top: 22px;
+  padding: 12px 16px;
+  border: none;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #fbbf24, #f59e0b);
+  color: #1a1206;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.2s ease, opacity 0.2s;
+  box-shadow: 0 8px 22px -8px rgba(245, 158, 11, 0.7);
+}
+.submit:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 28px -8px rgba(245, 158, 11, 0.75);
+}
+.submit:active:not(:disabled) {
+  transform: translateY(0);
+}
+.submit:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.err {
+  margin-top: 14px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: rgba(91, 34, 48, 0.5);
+  border: 1px solid rgba(122, 45, 62, 0.7);
+  color: #ff9c93;
+  font-size: 13px;
+}
+
+.spinner {
+  width: 15px;
+  height: 15px;
+  border: 2px solid rgba(26, 18, 6, 0.3);
+  border-top-color: #1a1206;
+  border-radius: 50%;
+  display: inline-block;
+  animation: spin 0.7s linear infinite;
+  vertical-align: -2px;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen::before,
+  .screen::after,
+  .card,
+  .tenant,
+  .spinner {
+    animation: none;
+  }
+}

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="uz">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Benzin ERP</title>
+    <style>
+      html, body { height: 100%; margin: 0; background: #0f1115; color: #e6e6e6;
+        font-family: system-ui, Segoe UI, sans-serif; }
+      .wrap { height: 100%; display: flex; flex-direction: column; align-items: center;
+        justify-content: center; gap: 16px; padding: 22px; box-sizing: border-box; text-align: center; }
+      .spinner { width: 42px; height: 42px; border: 4px solid #262b36; border-top-color: #1f6feb;
+        border-radius: 50%; animation: spin 0.9s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .erricon { width: 50px; height: 50px; border-radius: 50%; background: #e5484d; color: #fff;
+        font-size: 30px; line-height: 50px; font-weight: 700; }
+      .muted { color: #9aa0a6; font-size: 13px; line-height: 1.5; }
+      .ver { position: fixed; bottom: 12px; left: 0; right: 0; text-align: center;
+        color: #5c626b; font-size: 12px; letter-spacing: 0.3px; }
+      pre { text-align: left; max-width: 88vw; max-height: 42vh; overflow: auto; margin: 6px auto 0;
+        background: #1a1d23; padding: 8px 10px; border-radius: 6px; font-size: 11px; color: #e6a23c;
+        white-space: pre-wrap; word-break: break-all; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="spinner" id="spinner"></div>
+      <div class="erricon" id="erricon" style="display:none">&#10005;</div>
+      <div id="title" style="font-size:15px">Benzin ERP ishga tushmoqda&#8230;</div>
+      <div class="muted" id="status">servis tayyorlanmoqda&#8230;</div>
+    </div>
+    <div class="ver" id="ver"></div>
+    <script>
+      // The backend runs as a sidecar on :3001. Poll until it answers, then load it.
+      var APP = 'http://127.0.0.1:3001/';
+      var statusEl = document.getElementById('status');
+      var tries = 0, failed = false;
+
+      // On any failure: hide the spinner, show a red error icon (so it never looks
+      // like it's still loading), and show the message.
+      function showError(title, html) {
+        failed = true;
+        document.getElementById('spinner').style.display = 'none';
+        document.getElementById('erricon').style.display = 'block';
+        document.getElementById('title').textContent = title;
+        statusEl.innerHTML = html;
+      }
+
+      // Staged progress text so the operator sees WHAT is happening, not a frozen
+      // "loading". These are TIME-BASED (poll is every 600ms → n ≈ elapsed×1.6s);
+      // the splash only knows "backend answered yet?", not the real internal step.
+      function stageMsg(n) {
+        if (n < 3)  return 'ishga tushmoqda…';                  // ~0-1.8s
+        if (n < 7)  return 'servis yuklanmoqda…';               // ~2-4s
+        if (n < 12) return 'ma’lumotlar bazasi ochilmoqda…';// ~4-7s
+        if (n < 18) return 'xizmatlar tayyorlanmoqda…';         // ~7-11s
+        if (n < 28) return 'ulanish tekshirilmoqda…';           // ~11-17s
+        if (n < 45) return 'deyarli tayyor…';                   // ~17-27s
+        return 'deyarli tayyor…';                               // ~27s+
+      }
+
+      function ping() {
+        if (failed) return;
+        tries++;
+        statusEl.textContent = stageMsg(tries);
+        fetch(APP, { method: 'GET', cache: 'no-store' })
+          .then(function (r) {
+            if (r.ok || r.status === 401) { location.replace(APP); }
+            else { retry(); }
+          })
+          .catch(retry);
+      }
+      function retry() {
+        if (failed) return;
+        if (tries > 100) {
+          showError('Dastur ishga tushmadi',
+            'Dasturni qayta yoqib ko\'ring.<br>Takrorlansa &#8212; ustaga murojaat qiling.');
+        } else {
+          setTimeout(ping, 600);
+        }
+      }
+
+      // Show the app version (from tauri.conf) so the operator/support can tell
+      // which build a station is on. withGlobalTauri exposes app.getVersion();
+      // if unavailable (e.g. dev in a plain browser) the footer stays empty.
+      if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) {
+        window.__TAURI__.app.getVersion()
+          .then(function (v) { document.getElementById('ver').textContent = 'v' + v; })
+          .catch(function () {});
+      }
+
+      // The Rust watchdog emits the REAL error (error.log tail) when the backend
+      // crashes — show it in the window instead of just a log path.
+      if (window.__TAURI__ && window.__TAURI__.event) {
+        window.__TAURI__.event.listen('startup-error', function (e) {
+          var msg = String(e.payload || '').replace(/[<>]/g, '');
+          showError('Dastur ishga tushmadi',
+            '<pre>' + msg + '</pre>' +
+            '<div style="font-size:12px;margin-top:6px">Dasturni qayta yoqing. Takrorlansa &#8212; ustaga ayting.</div>');
+        });
+      }
+      ping();
+    </script>
+  </body>
+</html>

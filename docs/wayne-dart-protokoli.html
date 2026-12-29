@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Wayne DART protokoli — Benzin ERP drayveridagi tavsif</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10.5pt; line-height: 1.5; color: #16202e; margin: 0; }
+  h1 { font-size: 21pt; margin: 0 0 4pt; letter-spacing: -0.01em; }
+  .sub { color: #51607a; margin: 0 0 14pt; }
+  h2 { font-size: 13.5pt; margin: 20pt 0 6pt; padding-bottom: 3pt; border-bottom: 1.5pt solid #1f4fd6; break-after: avoid; }
+  h3 { font-size: 11pt; margin: 12pt 0 4pt; break-after: avoid; }
+  p { margin: 0 0 7pt; }
+  ul, ol { margin: 0 0 7pt; padding-left: 16pt; }
+  li { margin-bottom: 2pt; }
+  code, .hex { font-family: Consolas, "Courier New", monospace; font-size: 9.5pt; }
+  .hex { background: #eef2fb; padding: 1pt 4pt; border-radius: 2pt; white-space: nowrap; }
+  table { border-collapse: collapse; width: 100%; margin: 4pt 0 10pt; font-size: 9.5pt; break-inside: avoid; }
+  th, td { border: 0.6pt solid #b9c3d6; padding: 3.5pt 6pt; text-align: left; vertical-align: top; }
+  th { background: #e6ecf9; font-weight: 600; }
+  td.c, th.c { text-align: center; white-space: nowrap; }
+  .note { border-left: 3pt solid #c77700; background: #fff6e5; padding: 7pt 10pt; margin: 8pt 0 10pt; break-inside: avoid; }
+  .frame { display: flex; margin: 6pt 0 4pt; font-family: Consolas, monospace; font-size: 9pt; break-inside: avoid; }
+  .frame div { border: 0.8pt solid #1f4fd6; border-right: 0; padding: 5pt 7pt; text-align: center; background: #f4f7fe; }
+  .frame div:last-child { border-right: 0.8pt solid #1f4fd6; }
+  .frame small { display: block; font-family: "Segoe UI", Arial, sans-serif; color: #51607a; font-size: 7.5pt; margin-top: 2pt; }
+  .foot { margin-top: 18pt; color: #51607a; font-size: 8.5pt; border-top: 0.6pt solid #b9c3d6; padding-top: 6pt; }
+</style>
+</head>
+<body>
+
+<h1>Wayne DART protokoli</h1>
+<p class="sub">Yoqilg'i kolonkasi bilan kassa tizimi orasidagi RS-485 aloqa. Benzin ERP drayverida amalga oshirilgan ko'rinishi. 2026-12-28.</p>
+
+<div class="note">
+  <strong>Bu rasmiy Wayne hujjati emas.</strong> Rasmiy "DART Pump Interface" tavsifi ochiq tarqatilmaydi. Bu hujjat Benzin ERP'dagi DART drayveri
+  (<code>backend/src/modules/columns/pump/dart/</code>) kodidan yozilgan: drayver simga aynan shu baytlarni yuboradi va shu baytlarni kutadi.
+  Drayver protokolning nashr etilgan tavsifi asosida yozilgan. <strong>Haqiqiy Real-Tech kolonkasida 2026-12-28 da o'qish tomoni tasdiqlandi</strong>:
+  holat so'rovi, EOT va holat kadrlari to'g'ri o'qildi. Buyruqlar (ruxsat, doza, narx, hisoblagich, yopish) kolonkaga hali yuborilmagan.
+  Kolonka boshqacha javob bersa, bayt yozuvi (<code>DART_TRACE=on</code>) bo'yicha tuzatiladi.
+</div>
+
+<h2>1. Fizik sath</h2>
+<table>
+  <tr><th style="width:34%">Parametr</th><th>Qiymat</th></tr>
+  <tr><td>Liniya</td><td>RS-485, ikki sim (A va B), yarim dupleks</td></tr>
+  <tr><td>Tezlik</td><td>9600 baud</td></tr>
+  <tr><td>Bayt formati</td><td>8 ma'lumot biti, <strong>toq juftlik (odd)</strong>, 1 stop bit — 8O1</td></tr>
+  <tr><td>Rollar</td><td>Kassa (ERP) — boshliq (master), kolonka — bo'ysunuvchi (slave). Kolonka o'zi hech qachon gap boshlamaydi.</td></tr>
+  <tr><td>Manzillar</td><td>1 dan 32 gacha. Simdagi manzil bayti <span class="hex">50h + n − 1</span>: 1-kolonka <span class="hex">50</span>, 2-kolonka <span class="hex">51</span> … 32-kolonka <span class="hex">6F</span></td></tr>
+  <tr><td>Bitta liniyada</td><td>Bir nechta kolonka (plata) parallel ulanadi, har birining manzili boshqa bo'lishi shart</td></tr>
+</table>
+
+<h2>2. Kadr tuzilishi</h2>
+<p>Ikki xil kadr bor. Har bir kadr <span class="hex">FA</span> (to'xtash belgisi) bilan tugaydi.</p>
+
+<h3>Qisqa kadr (3 bayt): so'rov va tasdiqlar</h3>
+<div class="frame">
+  <div>ADR<small>manzil 50h–6Fh</small></div>
+  <div>CTRL<small>boshqaruv bayti</small></div>
+  <div>FA<small>to'xtash belgisi</small></div>
+</div>
+
+<h3>Ma'lumot kadri: buyruq va javoblar</h3>
+<div class="frame">
+  <div>ADR<small>manzil</small></div>
+  <div>CTRL<small>3xh</small></div>
+  <div>TRANS<small>tranzaksiya raqami</small></div>
+  <div>LNG<small>uzunlik</small></div>
+  <div>DATA…<small>LNG bayt</small></div>
+  <div>…<small>keyingi TRANS/LNG/DATA</small></div>
+  <div>CRC<small>2 bayt</small></div>
+  <div>03<small>ETX</small></div>
+  <div>FA<small>SF</small></div>
+</div>
+<p>Bitta kadrga bir nechta tranzaksiya ketma-ket joylanadi: har biri <code>TRANS · LNG · DATA</code>.</p>
+
+<h3>Boshqaruv bayti (CTRL)</h3>
+<p>Yuqori to'rt bit — kadr turi, quyi to'rt bit — blok tartib raqami (0–F).</p>
+<table>
+  <tr><th class="c">CTRL</th><th>Nomi</th><th>Kim yuboradi</th><th>Ma'nosi</th></tr>
+  <tr><td class="c"><span class="hex">2x</span></td><td>POLL</td><td>Kassa</td><td>"Aytadigan gaping bormi?" — holat so'rovi</td></tr>
+  <tr><td class="c"><span class="hex">3x</span></td><td>DATA</td><td>Ikkalasi</td><td>Ma'lumot kadri (tranzaksiyalar bilan)</td></tr>
+  <tr><td class="c"><span class="hex">5x</span></td><td>NAK</td><td>Ikkalasi</td><td>Kadr buzuq keldi, qayta yubor</td></tr>
+  <tr><td class="c"><span class="hex">7x</span></td><td>EOT</td><td>Kolonka</td><td>"Aytadigan gapim yo'q" — POLL ga bo'sh javob</td></tr>
+  <tr><td class="c"><span class="hex">Cx</span></td><td>ACK</td><td>Ikkalasi</td><td>Ma'lumot kadri to'g'ri qabul qilindi</td></tr>
+  <tr><td class="c"><span class="hex">Ex</span></td><td>ACKPOLL</td><td>Kassa</td><td>Tasdiq va darhol keyingi so'rov</td></tr>
+</table>
+
+<h3>CRC-16 va DLE</h3>
+<ul>
+  <li>CRC-16 <code>ADR</code> dan oxirgi ma'lumot baytigacha hisoblanadi, boshlang'ich qiymat <span class="hex">0000</span>.</li>
+  <li><strong>Real-Tech kolonkasida tasdiqlangan ko'rinishi: CRC-16/ARC</strong> — ko'phad x<sup>16</sup>+x<sup>15</sup>+x<sup>2</sup>+1 (teskari bitlarda <span class="hex">A001</span>), simga avval kichik bayt chiqadi.</li>
+  <li>Blok ichida <span class="hex">FA</span> bayti uchrasa, undan oldin <span class="hex">10</span> (DLE) qo'yiladi. CRC DLE qo'yilishidan oldin hisoblanadi.</li>
+  <li>Bu ikki tafsilot (CRC turi va bayt tartibi, DLE qoidasi) turli tavsiflarda farq qiladi. Shuning uchun drayver ularni taxmin qilmaydi: kolonkaning birinchi to'g'ri kadri bo'yicha 9 ta variantdan mosini aniqlab oladi.</li>
+</ul>
+
+<h2>3. Almashinuv tartibi</h2>
+<ol>
+  <li>Kassa har bir kolonkaga navbat bilan <strong>POLL</strong> yuboradi.</li>
+  <li>Kolonkaning aytadigan gapi bo'lmasa <strong>EOT</strong>, bo'lsa <strong>DATA</strong> kadri bilan javob beradi.</li>
+  <li>Kassa DATA ni to'g'ri qabul qilsa <strong>ACK</strong>, CRC noto'g'ri bo'lsa <strong>NAK</strong> yuboradi.</li>
+  <li>Kassaning buyrug'i bo'lsa, u <strong>DATA</strong> yuboradi va kolonkadan <strong>ACK</strong> kutadi.</li>
+</ol>
+<table>
+  <tr><th style="width:42%">Vaqt</th><th>Drayverdagi qiymat</th></tr>
+  <tr><td>Javobni kutish</td><td>300 ms (<code>DART_REPLY_TIMEOUT_MS</code>)</td></tr>
+  <tr><td>Qabuldan uzatishga o'tish pauzasi</td><td>4 ms</td></tr>
+  <tr><td>Kolonka "aloqa yo'q" deb belgilanadi</td><td>3,5 soniya javobsiz qolsa</td></tr>
+  <tr><td>Jim manzilni qayta so'rash</td><td>har 1,5 soniyada</td></tr>
+</table>
+
+<h2>4. Kassa → kolonka tranzaksiyalari</h2>
+<table>
+  <tr><th class="c">TRANS</th><th>Nomi</th><th>Ma'lumot</th><th>Vazifasi</th></tr>
+  <tr><td class="c"><span class="hex">01</span></td><td>CD1 — buyruq</td><td>1 bayt buyruq kodi</td><td>Quyidagi jadvaldagi buyruqlardan biri</td></tr>
+  <tr><td class="c"><span class="hex">02</span></td><td>CD2 — ruxsat etilgan pistoletlar</td><td>pistolet raqamlari, har biri 1 bayt</td><td>Keyingi quyishda qaysi pistoletlarga ruxsat</td></tr>
+  <tr><td class="c"><span class="hex">03</span></td><td>CD3 — hajm dozasi</td><td>4 bayt BCD</td><td>Berilgan litrgacha quyish</td></tr>
+  <tr><td class="c"><span class="hex">04</span></td><td>CD4 — summa dozasi</td><td>4 bayt BCD</td><td>Berilgan summagacha quyish</td></tr>
+  <tr><td class="c"><span class="hex">05</span></td><td>CD5 — narx</td><td>har pistoletga 3 bayt BCD, 1-pistolet birinchi</td><td>Narxlarni yangilash</td></tr>
+  <tr><td class="c"><span class="hex">65</span></td><td>CD101 — hisoblagich so'rovi</td><td>1 bayt hisoblagich raqami</td><td>Umumiy hisoblagichni o'qish</td></tr>
+</table>
+
+<h3>CD1 buyruq kodlari</h3>
+<table>
+  <tr><th class="c">Kod</th><th>Buyruq</th><th>Ma'nosi</th></tr>
+  <tr><td class="c"><span class="hex">00</span></td><td>RETURN STATUS</td><td>Holatni qaytar</td></tr>
+  <tr><td class="c"><span class="hex">02</span></td><td>RETURN PARAMETERS</td><td>Kolonka parametrlarini qaytar</td></tr>
+  <tr><td class="c"><span class="hex">03</span></td><td>RETURN IDENTITY</td><td>Kolonka identifikatorini qaytar</td></tr>
+  <tr><td class="c"><span class="hex">04</span></td><td>RETURN FILLING INFO</td><td>Joriy quyish hajmi va summasini qaytar</td></tr>
+  <tr><td class="c"><span class="hex">05</span></td><td>RESET</td><td>Tugagan quyishni yop, kolonkani tayyor holatga qaytar</td></tr>
+  <tr><td class="c"><span class="hex">06</span></td><td>AUTHORIZE</td><td>Quyishga ruxsat ber</td></tr>
+  <tr><td class="c"><span class="hex">08</span></td><td>STOP</td><td>Quyishni to'xtat</td></tr>
+  <tr><td class="c"><span class="hex">0A</span></td><td>SWITCH OFF</td><td>Kolonkani o'chir</td></tr>
+</table>
+
+<h2>5. Kolonka → kassa tranzaksiyalari</h2>
+<table>
+  <tr><th class="c">TRANS</th><th>Nomi</th><th>Ma'lumot</th></tr>
+  <tr><td class="c"><span class="hex">01</span></td><td>DC1 — holat</td><td>1 bayt holat kodi</td></tr>
+  <tr><td class="c"><span class="hex">02</span></td><td>DC2 — quyish ma'lumoti</td><td>hajm (4 bayt BCD) + summa (4 bayt BCD)</td></tr>
+  <tr><td class="c"><span class="hex">03</span></td><td>DC3 — pistolet va narx</td><td>narx (3 bayt BCD) + 1 bayt: quyi 4 bit — pistolet raqami (0 = tanlanmagan), <span class="hex">10</span> biti — pistolet ko'tarilgan</td></tr>
+  <tr><td class="c"><span class="hex">05</span></td><td>DC5 — xato</td><td>1 bayt xato kodi</td></tr>
+  <tr><td class="c"><span class="hex">07</span></td><td>DC7 — parametrlar</td><td>kolonka parametrlari</td></tr>
+  <tr><td class="c"><span class="hex">09</span></td><td>DC9 — identifikator</td><td>kolonka identifikatori</td></tr>
+  <tr><td class="c"><span class="hex">65</span></td><td>DC101 — hisoblagich</td><td>hisoblagich raqami (1 bayt) + umumiy hajm (5 bayt BCD)</td></tr>
+</table>
+
+<h3>Holat kodlari (DC1)</h3>
+<table>
+  <tr><th class="c">Kod</th><th>Holat</th><th>Ma'nosi</th></tr>
+  <tr><td class="c"><span class="hex">00</span></td><td>NOT PROGRAMMED</td><td>Narx hali yuklanmagan, CD5 kerak</td></tr>
+  <tr><td class="c"><span class="hex">01</span></td><td>RESET</td><td>Bo'sh, ruxsatga tayyor</td></tr>
+  <tr><td class="c"><span class="hex">02</span></td><td>AUTHORIZED</td><td>Ruxsat berilgan, pistolet ko'tarilishi kutilmoqda</td></tr>
+  <tr><td class="c"><span class="hex">04</span></td><td>FILLING</td><td>Quyish ketmoqda</td></tr>
+  <tr><td class="c"><span class="hex">05</span></td><td>FILLING COMPLETED</td><td>Quyish tugadi, raqamlar RESET gacha saqlanadi</td></tr>
+  <tr><td class="c"><span class="hex">06</span></td><td>MAX REACHED</td><td>Dozaga yetildi, pistolet hali ko'tarilgan</td></tr>
+  <tr><td class="c"><span class="hex">07</span></td><td>SWITCHED OFF</td><td>Kolonka o'chirilgan</td></tr>
+</table>
+
+<h2>6. Sonlar formati</h2>
+<p>Sonlar zichlangan BCD da, katta razryad birinchi: har bir baytda ikkita o'nlik raqam. Vergul uzatilmaydi, uning o'rni kelishuv bo'yicha.</p>
+<table>
+  <tr><th>Qiymat</th><th class="c">Bayt</th><th>ERP'dagi kasr xonalari</th><th>Misol</th></tr>
+  <tr><td>Hajm</td><td class="c">4</td><td>2 (<code>DART_VOLUME_DECIMALS</code>)</td><td>10,00 L → <span class="hex">00 00 10 00</span></td></tr>
+  <tr><td>Summa</td><td class="c">4</td><td>narx bilan bir xil</td><td>130 000 → <span class="hex">00 13 00 00</span></td></tr>
+  <tr><td>Narx</td><td class="c">3</td><td>0 (<code>DART_PRICE_DECIMALS</code>)</td><td>13 000 → <span class="hex">01 30 00</span></td></tr>
+  <tr><td>Umumiy hisoblagich</td><td class="c">5</td><td>2 (<code>DART_TOTAL_DECIMALS</code>)</td><td>834,00 L → <span class="hex">00 00 08 34 00</span></td></tr>
+</table>
+<p>ERP savdo summasini o'zi hisoblaydi: litr × ERP'dagi narx. Kolonka yuborgan summa hisobga yozilmaydi.</p>
+
+<h2>7. Bitta quyishning to'liq ketma-ketligi</h2>
+<ol>
+  <li>Kassa <strong>POLL</strong> yuborib turadi, kolonka <strong>EOT</strong> yoki holat bilan javob beradi (DC1 = RESET).</li>
+  <li>Narx yuklanmagan bo'lsa (NOT PROGRAMMED), kassa <strong>CD5</strong> bilan narx yuboradi.</li>
+  <li>Buyurtma: kassa bitta kadrda <strong>CD2</strong> (pistolet), <strong>CD3</strong> yoki <strong>CD4</strong> (doza) va <strong>CD1 = AUTHORIZE</strong> yuboradi.</li>
+  <li>Kolonka holati AUTHORIZED, pistolet ko'tarilgach FILLING bo'ladi. Quyish davomida kolonka <strong>DC2</strong> (hajm va summa) yuborib turadi.</li>
+  <li>Dozaga yetganda yoki pistolet ilingach holat FILLING COMPLETED bo'ladi. Kassa yakuniy <strong>DC2</strong> ni o'qiydi.</li>
+  <li>Kassa <strong>CD101</strong> bilan umumiy hisoblagichni o'qiydi va savdoni yozadi.</li>
+  <li>Kassa <strong>CD1 = RESET</strong> yuboradi, kolonka keyingi mijozga tayyor.</li>
+</ol>
+<p>ERP'da buyurtma berilmagan holda pistolet ko'tarilsa, drayver quyishga o'zi ruxsat beradi va tugagach savdoni "pultdan boshlangan" deb yozadi (<code>DART_AUTO_AUTHORIZE</code>, standart holatda yoqiq). Shunda har bir litr hisobga tushadi.</p>
+
+<h2>8. Misol kadrlar (1-kolonka, manzil 50h)</h2>
+<p>Kadrlarni drayverning kodeki hisoblagan. CRC: CRC-16/ARC, kichik bayt birinchi — haqiqiy kolonkada tasdiqlangan variant.</p>
+<table>
+  <tr><th style="width:38%">Ma'nosi</th><th>Yo'nalish</th><th>Baytlar (hex)</th></tr>
+  <tr><td>Holat so'rovi (POLL)</td><td>kassa →</td><td><code>50 20 FA</code></td></tr>
+  <tr><td>Gapim yo'q (EOT)</td><td>← kolonka</td><td><code>50 70 FA</code></td></tr>
+  <tr><td>Tasdiq (ACK, blok 1)</td><td>ikkalasi</td><td><code>50 C1 FA</code></td></tr>
+  <tr><td>Holatni qaytar (CD1 = 00)</td><td>kassa →</td><td><code>50 31 01 01 00 9E A0 03 FA</code></td></tr>
+  <tr><td>Holat: RESET (DC1 = 01)</td><td>← kolonka</td><td><code>50 31 01 01 01 5F 60 03 FA</code></td></tr>
+  <tr><td>1-pistolet narxi 13 000 (CD5)</td><td>kassa →</td><td><code>50 32 05 03 01 30 00 DD 93 03 FA</code></td></tr>
+  <tr><td>1-pistolet, 10,00 L doza, ruxsat (CD2 + CD3 + CD1 = 06)</td><td>kassa →</td><td><code>50 33 02 01 01 03 04 00 00 10 00 01 01 06 BC 0F 03 FA</code></td></tr>
+  <tr><td>Quyish: 10,00 L, 130 000 (DC2)</td><td>← kolonka</td><td><code>50 32 02 08 00 00 10 00 00 13 00 00 01 27 03 FA</code></td></tr>
+  <tr><td>1-hisoblagichni so'rash (CD101)</td><td>kassa →</td><td><code>50 34 65 01 01 1E 73 03 FA</code></td></tr>
+  <tr><td>Quyishni yopish (CD1 = RESET)</td><td>kassa →</td><td><code>50 35 01 01 05 5F 93 03 FA</code></td></tr>
+  <tr><td>To'xtatish (CD1 = STOP)</td><td>kassa →</td><td><code>50 36 01 01 08 9E 12 03 FA</code></td></tr>
+</table>
+
+<h2>9. Real-Tech (Bluesky) kolonkasida protokolni tanlash</h2>
+<p>Real-Tech RT-C kolonkasida Bluesky LT-B Pro boshqaruvchisi turadi. Uning RS-485 porti klaviaturadan tanlangan protokolda ishlaydi: Bluesky, Tatsuno, "Japan" yoki Wayne DART. Port tezligi 9600.</p>
+<p>Usta aytgan tartib (2026-12-27):</p>
+<ol>
+  <li>Kalitni "Set" ga burang, "Stop" ni bosing.</li>
+  <li><code>1002</code> ni tering (aloqa sozlamalari kodi).</li>
+  <li>"RE-Disp" va "Clear" ni birga bosing, sakkizta <code>0</code> tering.</li>
+  <li>To'rt xonali sonni tering: birinchi ikki raqam — protokol, oxirgi ikki raqam — kolonka manzili.</li>
+  <li>Kalitni "Inject" ga qaytaring.</li>
+</ol>
+<table>
+  <tr><th class="c">Son</th><th>Ma'nosi</th><th>Manba</th></tr>
+  <tr><td class="c"><code>6101</code></td><td>Bluesky protokoli, 1-kolonka (<code>6102</code> — 2-kolonka)</td><td>usta</td></tr>
+  <tr><td class="c"><code>6301</code></td><td>Tatsuno protokoli, 1-kolonka</td><td>usta</td></tr>
+  <tr><td class="c"><code>6501</code></td><td><strong>Wayne DART</strong>, 1-kolonka</td><td>sinab topildi, 2026-12-28</td></tr>
+</table>
+<div class="note">
+  <strong>2026-12-28: kolonka javob berdi.</strong> <code>6301</code> (Tatsuno) sozlamasida, <strong>19200 baud, 8E1</strong> da ikkita manzil
+  (<span class="hex">40</span> va <span class="hex">41</span>) holat so'roviga javob qaytardi. Demak adapter, sim va klemma to'g'ri.
+  Xuddi shu sozlamada DART so'roviga javob yo'q: kolonka bir vaqtda faqat tanlangan protokolda gaplashadi.
+</div>
+<table>
+  <tr><th style="width:30%">So'rov (Tatsuno SS-LAN)</th><th>Javob</th><th>Matn qismi</th></tr>
+  <tr><td><code>04 40 51 05</code></td><td><code>02 40 51 30 30 44 37 34 45 03 10</code></td><td>"00D74E"</td></tr>
+  <tr><td><code>04 40 51 05</code> (keyingi so'rov)</td><td><code>02 40 51 36 30 31 30 03 15</code></td><td>"6010"</td></tr>
+  <tr><td><code>04 41 51 05</code></td><td><code>02 41 51 30 30 44 37 34 45 03 11</code></td><td>"00D74E"</td></tr>
+  <tr><td><code>04 41 51 05</code> (keyingi so'rov)</td><td><code>02 41 51 36 30 31 30 03 14</code></td><td>"6010"</td></tr>
+</table>
+<p>Javob tuzilishi: <code>02</code> (STX) · manzil · <code>51</code> · matn · <code>03</code> (ETX) · nazorat bayti (manzildan ETX gacha XOR). To'rtala javobda nazorat bayti to'g'ri chiqdi. Matnning ma'nosi (holat kodlari) hali o'rganilmagan.</p>
+<p>Benzin ERP'da hozircha faqat DART drayveri bor. Tatsuno drayveri yozilmagan.</p>
+<div class="note">
+  <strong>2026-12-28: <code>6501</code> sozlamasida kolonka DART da javob berdi</strong> (9600 baud, 8O1). 1 va 2 manzillar
+  (<span class="hex">50</span>, <span class="hex">51</span>) javob qaytardi, Tatsuno so'roviga esa javob yo'q.
+</div>
+<table>
+  <tr><th style="width:26%">So'rov (DART)</th><th>Javob</th><th>Ma'nosi</th></tr>
+  <tr><td><code>50 20 FA</code></td><td><code>50 30 01 01 05 5F 5F 03 FA</code></td><td>1-manzil, holat: quyish tugagan (FILLING COMPLETED)</td></tr>
+  <tr><td><code>50 20 FA</code></td><td><code>50 70 FA</code></td><td>1-manzil, gapim yo'q (EOT)</td></tr>
+  <tr><td><code>50 20 FA</code></td><td><code>50 31 01 01 05 5E A3 03 FA</code></td><td>1-manzil, o'sha holat, keyingi blok raqami</td></tr>
+  <tr><td><code>51 20 FA</code></td><td><code>51 30 01 01 05 62 9F 03 FA</code></td><td>2-manzil, holat: quyish tugagan</td></tr>
+</table>
+<p>ERP kodeki to'rtala holat kadrini xatosiz o'qidi. CRC varianti shu kadrlardan aniqlandi.</p>
+
+<p class="foot">Manba: Benzin ERP, <code>backend/src/modules/columns/pump/dart/dart-codec.ts</code>, <code>dart-bus.ts</code>, <code>dart-pump-driver.ts</code>. Liniyani tekshirish: <code>backend/scripts/realtech-probe.cjs</code> (Node 22 da ishga tushiriladi).</p>
+
+</body>
+</html>

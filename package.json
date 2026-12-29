@@ -1,0 +1,26 @@
+{
+  "name": "benzin-erp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Benzin ERP — petrol station ERP (multi-product SaaS, forked from azs-erp)",
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "concurrently -n BE,FE -c blue,magenta \"npm:dev:backend\" \"npm:dev:frontend\"",
+    "dev:backend": "npm --workspace backend run start:dev",
+    "dev:frontend": "npm --workspace frontend run dev",
+    "build": "npm --workspace backend run build && npm --workspace frontend run build",
+    "build:obfuscate": "npm --workspace backend run build:obfuscate && npm --workspace frontend run build:obfuscate",
+    "build:exe": "npm run build && npm --workspace backend run build:native && node -e \"require('fs').rmSync('backend/dist/modules/columns/protocol/uzsg1-dev-fallback.js',{force:true})\" && npx pkg backend/dist/main.js --config pkg.json --output backend/dist-exe/azs-edge.exe",
+    "start": "npm --workspace backend run start:prod",
+    "lint": "npm --workspace backend run lint && npm --workspace frontend run lint"
+  },
+  "devDependencies": {
+    "concurrently": "^9.0.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

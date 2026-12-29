@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1080" font-family="Segoe UI, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#9aa0a6"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1280" height="1080" fill="#ffffff"/>
+
+  <!-- Title -->
+  <text x="640" y="34" text-anchor="middle" font-size="24" font-weight="700" fill="#202124">
+    AZS ERP — Multi-tenant arxitektura (har mijozga alohida DB, filliallar DB ichida)
+  </text>
+
+  <!-- Nginx -->
+  <rect x="390" y="58" width="500" height="74" rx="12" fill="#0f6e5c"/>
+  <text x="640" y="90" text-anchor="middle" font-size="21" font-weight="700" fill="#ffffff">Nginx reverse proxy</text>
+  <text x="640" y="114" text-anchor="middle" font-size="13" fill="#bfe6dd">*.azs-erp.uz (terminal)  ·  ceo.azs-erp.uz (CEO)  ·  /api → NestJS</text>
+
+  <!-- Arrows nginx -> apps -->
+  <line x1="560" y1="132" x2="320" y2="226" stroke="#9aa0a6" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="640" y1="132" x2="639" y2="226" stroke="#9aa0a6" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="720" y1="132" x2="958" y2="226" stroke="#9aa0a6" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- App row -->
+  <!-- CEO -->
+  <rect x="110" y="230" width="345" height="130" rx="12" fill="#3b3192"/>
+  <text x="282" y="262" text-anchor="middle" font-size="20" font-weight="700" fill="#ffffff">azs-erp-ceo</text>
+  <text x="282" y="288" text-anchor="middle" font-size="13" fill="#cfc9ef">Next.js + TypeORM</text>
+  <text x="282" y="308" text-anchor="middle" font-size="13" fill="#cfc9ef">dinamik DB — login → tnt claim</text>
+  <text x="282" y="328" text-anchor="middle" font-size="13" fill="#cfc9ef">1–2 instance · port 3100</text>
+
+  <!-- React -->
+  <rect x="467" y="230" width="345" height="130" rx="12" fill="#155e8c"/>
+  <text x="639" y="262" text-anchor="middle" font-size="20" font-weight="700" fill="#ffffff">azs-erp (React)</text>
+  <text x="639" y="288" text-anchor="middle" font-size="13" fill="#c5dcec">Vite build → static</text>
+  <text x="639" y="308" text-anchor="middle" font-size="13" fill="#c5dcec">Nginx static serve</text>
+  <text x="639" y="328" text-anchor="middle" font-size="13" fill="#c5dcec">/api → NestJS (bir xil domen)</text>
+
+  <!-- NestJS -->
+  <rect x="824" y="230" width="345" height="130" rx="12" fill="#8a3320"/>
+  <text x="996" y="262" text-anchor="middle" font-size="20" font-weight="700" fill="#ffffff">azs-erp (NestJS)</text>
+  <text x="996" y="288" text-anchor="middle" font-size="13" fill="#eccabf">REST API + TypeORM</text>
+  <text x="996" y="308" text-anchor="middle" font-size="13" fill="#eccabf">dinamik DB · Socket.io realtime</text>
+  <text x="996" y="328" text-anchor="middle" font-size="13" fill="#eccabf">1 instance · port 3200</text>
+
+  <!-- Arrows apps -> mysql -->
+  <line x1="300" y1="360" x2="470" y2="486" stroke="#9aa0a6" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="996" y1="360" x2="810" y2="486" stroke="#9aa0a6" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- MySQL -->
+  <rect x="300" y="490" width="680" height="250" rx="12" fill="#6e4d00"/>
+  <text x="640" y="522" text-anchor="middle" font-size="20" font-weight="700" fill="#ffffff">MySQL — bitta instance · DB-per-mijoz</text>
+
+  <!-- inner DB rows -->
+  <rect x="330" y="540" width="620" height="38" rx="8" fill="#0f6e5c"/>
+  <text x="346" y="564" font-size="14" font-weight="700" fill="#ffffff">azs_erp_admin</text>
+  <text x="700" y="564" text-anchor="end" font-size="13" fill="#d9efe9">login → qaysi tenant (CEO bitta domen uchun)</text>
+
+  <rect x="330" y="584" width="620" height="38" rx="8" fill="#8a6a14"/>
+  <text x="346" y="608" font-size="14" font-weight="700" fill="#ffffff">ten1_azs_erp</text>
+  <text x="934" y="608" text-anchor="end" font-size="13" fill="#f0e2bf">fillial 1 · 2 · 3   ← mijoz 1</text>
+
+  <rect x="330" y="628" width="620" height="38" rx="8" fill="#8a6a14"/>
+  <text x="346" y="652" font-size="14" font-weight="700" fill="#ffffff">ten2_azs_erp</text>
+  <text x="934" y="652" text-anchor="end" font-size="13" fill="#f0e2bf">fillial 1 · 2   ← mijoz 2</text>
+
+  <rect x="330" y="672" width="620" height="38" rx="8" fill="#8a6a14"/>
+  <text x="346" y="696" font-size="14" font-weight="700" fill="#ffffff">ten3_azs_erp …</text>
+  <text x="934" y="696" text-anchor="end" font-size="13" fill="#f0e2bf">fillial …   ← mijoz N</text>
+
+  <!-- PM2 -->
+  <rect x="370" y="772" width="540" height="76" rx="12" fill="#3a3a3a"/>
+  <text x="640" y="804" text-anchor="middle" font-size="19" font-weight="700" fill="#ffffff">PM2 process manager</text>
+  <text x="640" y="828" text-anchor="middle" font-size="13" fill="#bdbdbd">NestJS ×1  ·  CEO ×1–2  ·  lokal serial yo'q → temir agent orqali</text>
+
+  <!-- Memory footer -->
+  <rect x="110" y="880" width="1060" height="150" rx="12" fill="#1f1f1f"/>
+  <text x="640" y="918" text-anchor="middle" font-size="15" font-family="Consolas, monospace" fill="#cfcfcf">
+    OS 0.5GB  +  MySQL ~3GB (buffer pool)  +  NestJS 0.6GB  +  CEO 0.6GB  +  Nginx 50MB
+  </text>
+  <text x="640" y="956" text-anchor="middle" font-size="20" font-weight="700" fill="#ffffff">
+    Jami ~4.7GB  ·  Zaxira ~1.3GB  ·  6GB / 4core ✓
+  </text>
+  <text x="640" y="990" text-anchor="middle" font-size="16" fill="#7fd1bd">
+    ~50–100 past-yuklamali mijoz (xotira mijoz soniga emas, faol yukka bog'liq)
+  </text>
+  <text x="640" y="1014" text-anchor="middle" font-size="12" fill="#9aa0a6">
+    shartlar: tenant pool connectionLimit 3–5 · LRU ~20 faol DB · max_connections ≥ 200 · stats so'rovlari kesh
+  </text>
+</svg>

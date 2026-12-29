@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Edge DB tiklash</title>
+<style>
+  /* Layout: one 760px column; lifted objects are the summary card and the command blocks.
+     Terminal colour says WHERE a command runs (house convention). Fully offline: no external resources. */
+  :root {
+    color-scheme: light;
+    --bg: #f9f9fb; --surface: #ffffff; --text: #1c2024; --muted: #60646c;
+    --line: #d9d9e0; --line-soft: #e8e8ec;
+    --accent: #3e63dd; --accent-text: #3a5bc7; --accent-soft: #edf2fe;
+    --ok: #218358; --ok-soft: #e6f6eb; --bad: #ce2c31; --bad-soft: #feebec;
+    --warn-soft: #fff7c2; --warn-line: #f3d768; --code-inline: #e8e8ec;
+    --ps-bg: #012456; --ps-fg: #eef3ff; --ps-dot: #6ea8ff;
+    --out-bg: #16181c; --out-fg: #e6e8eb; --out-dot: #9aa3ad;
+    --ps-chip: #012456; --ui-chip: #3e63dd; --pc-chip: #2b2f36;
+    --radius: 8px;
+    --font: -apple-system, "Segoe UI", system-ui, sans-serif;
+    --mono: ui-monospace, Consolas, "Cascadia Mono", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #111113; --surface: #18191b; --text: #edeef0; --muted: #b0b4ba;
+      --line: #363a3f; --line-soft: #272a2d; --accent-text: #9eb1ff; --accent-soft: #182449;
+      --ok: #3dd68c; --ok-soft: #132d21; --bad: #ff9592; --bad-soft: #3b1219;
+      --warn-soft: #302008; --warn-line: #5c3d05; --code-inline: #272a2d; --out-bg: #0b0c0e;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #111113; --surface: #18191b; --text: #edeef0; --muted: #b0b4ba;
+    --line: #363a3f; --line-soft: #272a2d; --accent-text: #9eb1ff; --accent-soft: #182449;
+    --ok: #3dd68c; --ok-soft: #132d21; --bad: #ff9592; --bad-soft: #3b1219;
+    --warn-soft: #302008; --warn-line: #5c3d05; --code-inline: #272a2d; --out-bg: #0b0c0e;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 var(--font); padding-block: 40px 64px; padding-inline: clamp(16px, 4vw, 32px); }
+  .wrap { max-width: 760px; margin: 0 auto; display: grid; gap: 44px; }
+  section { display: grid; gap: 16px; }
+  h1, h2, h3 { text-wrap: balance; margin: 0; }
+  h2 { font-size: 20px; line-height: 1.3; letter-spacing: -0.01em; }
+  h3 { font-size: 16px; line-height: 1.4; }
+  p { margin: 0; }
+  .muted { color: var(--muted); }
+  code { font: 13px/1.5 var(--mono); background: var(--code-inline); padding: 1px 5px; border-radius: 4px; }
+  header { display: grid; gap: 10px; }
+  .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-text); }
+  h1 { font-size: clamp(26px, 5vw, 34px); line-height: 1.15; letter-spacing: -0.02em; }
+  .lead { font-size: 16px; color: var(--muted); max-width: 62ch; }
+  .summary { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; display: grid; grid-template-columns: 104px 1fr; gap: 12px 20px; }
+  .summary dt { font-size: 13px; font-weight: 600; color: var(--muted); padding-top: 1px; }
+  .summary dd { margin: 0; }
+  .legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+  .legend li { display: grid; gap: 6px; justify-items: start; font-size: 13px; color: var(--muted); }
+  .chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px 5px 8px; border-radius: 999px; font: 600 12px/1 var(--font); letter-spacing: 0.02em; color: #fff; background: var(--chip); border: 1px solid rgb(255 255 255 / 0.08); }
+  .chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dot); }
+  .k-ps { --chip: var(--ps-chip); --dot: var(--ps-dot); }
+  .k-ui { --chip: var(--ui-chip); --dot: #d6e1ff; }
+  .k-pc { --chip: var(--pc-chip); --dot: var(--out-dot); }
+  .flow { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; overflow-x: auto; font: 13px/1.6 var(--mono); white-space: pre; }
+  .note { border-radius: var(--radius); padding: 12px 14px; font-size: 14px; }
+  .note.info { background: var(--accent-soft); }
+  .note.warn { background: var(--warn-soft); border: 1px solid var(--warn-line); }
+  .note strong { font-weight: 600; }
+  .check-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .steps { list-style: none; counter-reset: step; margin: 0; padding: 0; display: grid; gap: 30px; }
+  .steps > li { counter-increment: step; display: grid; grid-template-columns: 30px 1fr; gap: 14px; }
+  .steps > li::before { content: counter(step); width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 600 13px/1 var(--font); background: var(--accent-soft); color: var(--accent-text); }
+  .step { display: grid; gap: 10px; min-width: 0; }
+  .cmd { margin: 0; border-radius: var(--radius); overflow: hidden; background: var(--c-bg); color: var(--c-fg); }
+  .cmd.ps { --c-bg: var(--ps-bg); --c-fg: var(--ps-fg); --c-dot: var(--ps-dot); }
+  .cmd.out { --c-bg: var(--out-bg); --c-fg: var(--out-fg); --c-dot: var(--out-dot); }
+  .cmd figcaption { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 8px 7px 14px; border-bottom: 1px solid rgb(255 255 255 / 0.1); }
+  .cmd .label { display: inline-flex; align-items: center; gap: 7px; font: 600 11px/1 var(--font); letter-spacing: 0.06em; text-transform: uppercase; color: rgb(255 255 255 / 0.78); }
+  .cmd .label::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--c-dot); }
+  .cmd pre { margin: 0; padding: 14px 16px 16px; overflow-x: auto; }
+  .cmd pre code { background: none; padding: 0; border-radius: 0; font: 13px/1.7 var(--mono); color: inherit; white-space: pre; }
+  .cmd.tall pre { max-height: 420px; overflow: auto; }
+  .copy { font: 500 12px/1 var(--font); color: inherit; background: rgb(255 255 255 / 0.1); border: 1px solid rgb(255 255 255 / 0.2); border-radius: 6px; padding: 6px 10px; cursor: pointer; transition: background-color 0.15s ease; }
+  .copy:hover { background: rgb(255 255 255 / 0.2); }
+  .copy:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .expect { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 14px; }
+  .pill { font: 600 11px/1 var(--font); letter-spacing: 0.04em; text-transform: uppercase; padding: 4px 7px; border-radius: 4px; white-space: nowrap; }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); }
+  .pill.bad { background: var(--bad-soft); color: var(--bad); }
+  .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line-soft); }
+  th { font-size: 12px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  .donts { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .donts li { display: grid; grid-template-columns: 18px 1fr; gap: 10px; }
+  .donts li::before { content: "\00d7"; color: var(--bad); font-weight: 700; font-size: 18px; line-height: 1.35; }
+  footer { font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  @media (max-width: 540px) {
+    .summary { grid-template-columns: 1fr; gap: 2px; padding: 16px; }
+    .summary dd { margin-bottom: 10px; }
+    .summary dd:last-child { margin-bottom: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main class="wrap">
+
+  <header>
+    <p class="eyebrow">AZS ERP · edge · admin uchun</p>
+    <h1>Svet o'chgandan keyin monoblok bazasini tiklash</h1>
+    <p class="lead">Tok ketib-kelganda monoblok ikki xil "kasal" bo'ladi: ilova umuman ochilmaydi, yoki ochiladi-yu hamma narsa bo'sh. Ikkalasida ham baza buzilmagan va 10 daqiqada qaytadi. Bu qo'llanma YOYILMA (01.10.2026) va YOYILMA-MAIN (04.10 va 08.10.2026) hodisalaridan yozilgan, skriptlar o'sha stansiyalarda ishlatilgan.</p>
+  </header>
+
+  <dl class="summary">
+    <dt>Sabab</dt>
+    <dd>Baza yonidagi 1 baytli <code>azs-edge.db.hwbind</code> fayli har ishga tushganda qayta yoziladi. Svet shu yozuvdan bir necha soniya keyin ketsa, fayl nolga aylanadi. Dastur shu baytdan qaysi kalit bilan ochishni o'qiydi va noto'g'ri kalitni tanlaydi.</dd>
+    <dt>A holat</dt>
+    <dd>Baza yozuv o'rtasida bo'lsa (journal bor): <strong>«Dastur ishga tushmadi», SQLITE_CORRUPT</strong>. Baza joyida, tegilmagan.</dd>
+    <dt>B holat</dt>
+    <dd>Baza tinch bo'lsa (journal yo'q): dastur bazani «buzilgan» deb <code>.corrupt-&lt;raqam&gt;</code> nomi bilan chetga suradi va <strong>bo'sh baza</strong> yaratadi. Eski baza o'sha papkada turadi.</dd>
+    <dt>Ma'lumot</dt>
+    <dd>Yo'qolmaydi. Skriptlar avval nusxa oladi, hech narsani o'chirmaydi, ochilmasa o'zi orqaga qaytaradi.</dd>
+  </dl>
+
+  <section aria-labelledby="where">
+    <h2 id="where">Qayerda va qanday</h2>
+    <ul class="legend">
+      <li><span class="chip k-ps">Monoblok</span>AnyDesk → PowerShell, operator akkauntida</li>
+      <li><span class="chip k-ui">Ilova</span>AZS ERP oynasi</li>
+    </ul>
+    <p class="note warn"><strong>PowerShell'ni ODDIY oching, «Administrator sifatida» emas.</strong> Oyna <code>PS C:\Windows\system32&gt;</code> bilan boshlansa, u administrator oynasi: unda yaratilgan fayllarning egasi «Administrators» bo'ladi va oddiy ishlaydigan ilova ularni yoza olmaydi (<code>SQLITE_READONLY</code>). Tiklash skripti buni o'zi tuzatadi, lekin boshqa buyruqlar uchun oddiy oyna xavfsizroq. Admin huquqi hech qayerda kerak emas.</p>
+    <p class="muted">Skriptlar faylga ko'chirilmaydi: chatdagi blok to'g'ridan-to'g'ri monoblok ish stolida faylni yaratadi va tekshiradi. «Nusxa» tugmasi butun blokni oladi, PowerShell'ga joylab Enter bosiladi.</p>
+  </section>
+
+  <section aria-labelledby="flow">
+    <h2 id="flow">Nima bo'ladi, 1 rasmda</h2>
+    <pre class="flow">svet keldi → monoblok yondi → ilova .hwbind ni qayta yozdi (soniyalar)
+            ↓ svet yana ketdi
+.hwbind = 00 (yozuv diskka yetmadi) → keyingi yoqilishda noto'g'ri kalit
+            ↓
+  journal BOR  ──► SQLITE_CORRUPT ──► ilova ochilmaydi, baza joyida        = A holat
+  journal YO'Q ──► NOTADB ──► karantin: azs-edge.db → .corrupt-&lt;raqam&gt;  = B holat
+                               yangi bo'sh baza, "hech narsa yo'q"</pre>
+    <p class="note info">Baza o'zi tok ketishiga chidamli (har sotuv diskka majburan tushiriladi). Zaif joy faqat shu 1 baytli fayl. Doimiy yechim kodda (keyingi edge versiyasi); ungacha pastdagi vaqtinchalik himoya bor.</p>
+  </section>
+
+  <section aria-labelledby="which">
+    <h2 id="which">1-qadam: qaysi holat?</h2>
+    <figure class="cmd ps">
+      <figcaption><span class="label">Monoblok · PowerShell · faqat o'qiydi</span><button type="button" class="copy">Nusxa</button></figcaption>
+      <pre><code>Get-ChildItem "C:\ProgramData\AZS ERP" -Force | Sort-Object LastWriteTime | Select-Object Name, Length, LastWriteTime | Format-Table -AutoSize
+Select-String -Path "C:\ProgramData\AZS ERP\logs\error.log" -Pattern "SQLITE_CORRUPT|SQLITE_NOTADB|SQLITE_READONLY" | Select-Object -Last 3
+Select-String -Path "C:\ProgramData\AZS ERP\logs\edge.log" -Pattern "quarantin" | Select-Object -Last 3</code></pre>
+    </figure>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Ko'rganingiz</th><th>Holat</th><th>Nima qilasiz</th></tr></thead>
+        <tbody>
+          <tr><td>Ilova qizil «Dastur ishga tushmadi»; papkada <code>azs-edge.db-journal</code> bor; error.log da <code>SQLITE_CORRUPT</code></td><td><strong>A</strong></td><td>2-qadam</td></tr>
+          <tr><td>Ilova ochiladi, lekin bo'sh (sotuv, kolonka yo'q); papkada <code>azs-edge.db.corrupt-&lt;raqam&gt;</code>; edge.log da <code>quarantining + recreating</code></td><td><strong>B</strong></td><td>3-qadam</td></tr>
+          <tr><td>error.log da <code>SQLITE_READONLY</code></td><td>huquq</td><td>«Tuzoqlar» bo'limi</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="fixa">
+    <h2 id="fixa">2-qadam, A holat: ilova ochilmaydi</h2>
+    <p>Skript: holatni tekshiradi (journal bor, marker buzilgan), ilovani yopadi, 4 faylning nusxasini oladi, buzilgan markerni chetga suradi va ilovani yoqadi. Dastur ikkala kalitni sinab to'g'risi bilan ochadi, journal orqaga qaytadi, markerni o'zi qayta yozadi. Ochilmasa hech narsa yo'qolmaydi.</p>
+    <ol class="steps">
+      <li>
+        <div class="step">
+          <div class="check-head"><span class="chip k-ps">Monoblok</span><h3>Skript faylini yarating</h3></div>
+          <figure class="cmd ps tall">
+            <figcaption><span class="label">fix-hwbind.ps1 ni ish stolida yaratadi</span><button type="button" class="copy">Nusxa</button></figcaption>
+            <pre><code>$d = [Environment]::GetFolderPath('Desktop'); $f = "$d\fix-hwbind.ps1"
+@'
+&lt;#
+  AZS ERP edge: buzilgan .hwbind markerini tiklash (tok ketgandan keyingi SQLITE_CORRUPT).
+
+  QAYERDA: stansiyada (AnyDesk), AZS ERP ishlaydigan OPERATOR Windows akkauntida.
+  QANDAY:  powershell -NoProfile -ExecutionPolicy Bypass -File .\fix-hwbind.ps1
+
+  Hech narsa o'chirilmaydi: avval backup papka, keyin marker chetga suriladi.
+  Faqat aniqlangan holatda ishlaydi (journal bor + marker buzilgan), aks holda to'xtaydi.
+#&gt;
+param(
+  [string]$Dir = 'C:\ProgramData\AZS ERP',
+  [int]$Port = 3001,
+  [switch]$NoApp   # faqat bench sinovi uchun: jarayonlarga tegmaydi, ilovani ishga tushirmaydi
+)
+$ErrorActionPreference = 'Stop'
+$Dir  = (Resolve-Path -LiteralPath $Dir).Path
+$db   = Join-Path $Dir 'azs-edge.db'
+$jrn  = "$db-journal"
+$mark = "$db.hwbind"
+$salt = "$db.salt"
+$exe  = Join-Path $env:LOCALAPPDATA 'AZS ERP\app.exe'
+$ts   = Get-Date -Format 'yyyyMMdd-HHmmss'
+
+function Hex([byte[]]$b) { ($b | ForEach-Object { $_.ToString('x2') }) -join ' ' }
+function Stop-Here([string]$why) { Write-Host "TO'XTADIM, hech narsa o'zgarmadi: $why"; exit 1 }
+
+function Stop-App {
+  # Avval launcher (uning watchdog'i backendni qayta ko'taradi), keyin backend.
+  Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $exe } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Stop-Process -Name 'azs-edge' -Force -ErrorAction SilentlyContinue
+  for ($i = 0; $i -lt 10; $i++) {
+    Start-Sleep 1
+    $left = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $exe -or $_.Name -eq 'azs-edge.exe' })
+    if ($left.Count -eq 0) { return }
+  }
+  throw "app.exe / azs-edge.exe hali ishlayapti, qo'lda yoping va qayta urinib ko'ring"
+}
+
+function Wait-Port([int]$sec) {
+  # Backend portni faqat DB ochilgandan KEYIN tinglaydi (Nest listen onModuleInit dan keyin).
+  $t = Get-Date
+  while (((Get-Date) - $t).TotalSeconds -lt $sec) {
+    $c = New-Object Net.Sockets.TcpClient
+    try { if ($c.ConnectAsync('127.0.0.1', $Port).Wait(1500)) { return $true } } catch { } finally { $c.Dispose() }
+    Start-Sleep 2
+  }
+  return $false
+}
+
+# 0) Preflight: faqat aniqlangan holat, aks holda hech narsaga tegmay to'xtaydi
+if (-not (Test-Path -LiteralPath $db))   { Stop-Here "DB topilmadi: $db" }
+if (-not (Test-Path -LiteralPath $jrn))  { Stop-Here "journal yo'q ($jrn). Bu boshqa holat, karantin himoyasi yo'q." }
+if (-not (Test-Path -LiteralPath $mark)) { Stop-Here ".hwbind yo'q ($mark). Bu boshqa holat." }
+$b = [IO.File]::ReadAllBytes($mark)
+if ($b.Length -eq 1 -and ($b[0] -eq 0x30 -or $b[0] -eq 0x31)) { Stop-Here ".hwbind sog'lom ('$([char]$b[0])'), sabab boshqa." }
+if (-not $NoApp -and -not (Test-Path -LiteralPath $exe)) { Stop-Here "launcher topilmadi: $exe. Skriptni AZS ERP ishlaydigan operator akkauntida ishga tushiring." }
+$dbi = Get-Item -LiteralPath $db; $jri = Get-Item -LiteralPath $jrn
+"papka   : $Dir"
+"marker  : $(Hex $b)  (kutilgan: 00, ya'ni buzilgan)"
+"db      : $($dbi.Length) bayt, yozilgan $($dbi.LastWriteTime)  (kutilgan: 8114176, 2026-10-01 09:42)"
+"journal : $($jri.Length) bayt, yozilgan $($jri.LastWriteTime)  (kutilgan: 8720, 2026-10-01 09:42)"
+
+# 1) Ilovani to'xtatish
+if (-not $NoApp) { Stop-App; "ilova to'xtatildi" }
+
+# 2) Backup (DB + journal + marker + salt). Hech narsa o'chirilmaydi.
+$bak = Join-Path $Dir "backup-$ts"
+New-Item -ItemType Directory -Path $bak | Out-Null
+foreach ($f in @($db, $jrn, $mark, $salt)) { if (Test-Path -LiteralPath $f) { Copy-Item -LiteralPath $f -Destination $bak } }
+"backup  : $bak  ($((Get-ChildItem -LiteralPath $bak).Count) fayl)"
+
+# 3) Tuzatish: buzilgan markerni chetga surish. Marker yo'q bo'lsa kod ikkala kalitni sinaydi,
+#    to'g'ri kalit journalni orqaga qaytaradi va markerni '1' deb qayta yozadi.
+Move-Item -LiteralPath $mark -Destination "$mark.bad-$ts"
+"marker  : chetga surildi -&gt; $mark.bad-$ts"
+
+if ($NoApp) { "NoApp: ilova ishga tushirilmadi (bench sinovi). Tugadi."; exit 0 }
+
+# 4) Ishga tushirish va kutish (boot 25-40 s; launcher yiqilsa o'zi qayta uradi)
+Start-Process -FilePath $exe
+"ilova ishga tushirildi, 150 s gacha kutilmoqda..."
+$up = Wait-Port 150
+if (-not $up) {
+  # Fallback FAQAT DB hali bir marta ham ochilmagan bo'lsa xavfsiz: journal hali turibdi VA
+  # marker hali yo'q. Aks holda (journal o'chgan yoki marker '1' qayta yozilgan) 1-urinish
+  # aslida ochgan, faqat sekin: '0' yozish keyingi bootda karantinga olib borardi. Shunchaki kutamiz.
+  if ((Test-Path -LiteralPath $jrn) -and -not (Test-Path -LiteralPath $mark)) {
+    "1-urinish ochilmadi (journal turibdi, marker yo'q). DB oddiy kalitda yaratilgan bo'lishi mumkin: marker '0' bilan 2-urinish."
+    Stop-App
+    [IO.File]::WriteAllBytes($mark, [byte[]](0x30))
+    Start-Process -FilePath $exe
+    $up = Wait-Port 150
+  } else {
+    "DB ochilgan ko'rinadi (journal o'chgan yoki marker qayta yozilgan), faqat sekin. Yana 150 s kutilmoqda..."
+    $up = Wait-Port 150
+  }
+}
+
+# 5) Natija
+""
+if ($up) {
+  "NATIJA  : OK, backend $Port portda javob berdi"
+  "journal : " + $(if (Test-Path -LiteralPath $jrn) { "HALI BOR (kutilmagan, xabar bering)" } else { "yo'q, rollback bo'ldi" })
+  "marker  : " + $(if (Test-Path -LiteralPath $mark) { Hex ([IO.File]::ReadAllBytes($mark)) } else { "yo'q (kutilmagan)" })
+} else {
+  "NATIJA  : OCHILMADI. Hech narsa yo'qolmadi, backup: $bak"
+  "oxirgi xato (logs\error.log):"
+  Get-Content -LiteralPath (Join-Path $Dir 'logs\error.log') -Tail 12 -ErrorAction SilentlyContinue
+}
+'@ | Set-Content -Path $f -Encoding ASCII
+"yo'l: $f | qator: $((Get-Content $f).Count)"; $null = [scriptblock]::Create((Get-Content -Raw $f)); "parse OK"</code></pre>
+          </figure>
+          <p class="expect"><span class="pill ok">Kutilgan</span><code>qator: 110</code> va <code>parse OK</code>. Boshqacha bo'lsa to'xtang.</p>
+        </div>
+      </li>
+      <li>
+        <div class="step">
+          <div class="check-head"><span class="chip k-ps">Monoblok</span><h3>Ishga tushiring, 3 daqiqagacha kuting</h3></div>
+          <figure class="cmd ps">
+            <figcaption><span class="label">Monoblok · PowerShell</span><button type="button" class="copy">Nusxa</button></figcaption>
+            <pre><code>powershell -NoProfile -ExecutionPolicy Bypass -File "$([Environment]::GetFolderPath('Desktop'))\fix-hwbind.ps1"</code></pre>
+          </figure>
+          <figure class="cmd out">
+            <figcaption><span class="label">Kutilgan chiqish · oxiri</span></figcaption>
+            <pre><code>NATIJA  : OK, backend 3001 portda javob berdi
+journal : yo'q, rollback bo'ldi
+marker  : 31</code></pre>
+          </figure>
+          <p class="expect"><span class="pill ok">Kutilgan</span><code>marker: 31</code> (bu <code>'1'</code>). Ilova ochiladi, login qiling.</p>
+        </div>
+      </li>
+      <li>
+        <div class="step">
+          <div class="check-head"><span class="chip k-ps">Monoblok</span><h3>Vaqtinchalik himoya qo'ying</h3></div>
+          <p>Marker faylini faqat-o'qish qiling. Dastur uni yozolmaydi va yozmagani uchun buzolmaydi ham (o'qish va karantin ishlayveradi). Barcha stansiyalarga qo'yish mumkin, ilova ishlab turganida ham.</p>
+          <figure class="cmd ps">
+            <figcaption><span class="label">Monoblok · PowerShell</span><button type="button" class="copy">Nusxa</button></figcaption>
+            <pre><code>attrib +R "C:\ProgramData\AZS ERP\azs-edge.db.hwbind"; attrib "C:\ProgramData\AZS ERP\azs-edge.db.hwbind"; [IO.File]::ReadAllBytes("C:\ProgramData\AZS ERP\azs-edge.db.hwbind")</code></pre>
+          </figure>
+          <p class="expect"><span class="pill ok">Kutilgan</span>qatorda <code>R</code> va oxirida <code>49</code> (yoki <code>48</code>).</p>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="fixb">
+    <h2 id="fixb">3-qadam, B holat: baza bo'sh</h2>
+    <p>Har karantin bitta «avlod» qoldiradi: <code>azs-edge.db.corrupt-&lt;raqam&gt;</code> + o'sha raqamli <code>.salt</code>. Skript avlodlarni ro'yxat qiladi, siz birini tanlaysiz, u joriy bo'sh bazani papkaga ko'chirib, tanlangan avlodning nusxasini joyiga qo'yadi va ilovani yoqadi. Ochilmasa o'zi hammasini joyiga qaytaradi.</p>
+    <p class="note warn"><strong>Qaysi avlodni tanlash.</strong> Avlodlarni birlashtirib bo'lmaydi (smena, kolonka, mijoz raqamlari har birida boshqa). Odatda eng oxirgi katta avlod tanlanadi: operatorlar, mijozlar, tank holati eng yangisi bo'ladi. Qolgan davrlar cloudda (CEO panel) turadi.</p>
+    <ol class="steps">
+      <li>
+        <div class="step">
+          <div class="check-head"><span class="chip k-ps">Monoblok</span><h3>Skript faylini yarating</h3></div>
+          <figure class="cmd ps tall">
+            <figcaption><span class="label">restore-db.ps1 ni ish stolida yaratadi</span><button type="button" class="copy">Nusxa</button></figcaption>
+            <pre><code>$d = [Environment]::GetFolderPath('Desktop'); $f = "$d\restore-db.ps1"
+@'
+&lt;#
+  AZS ERP edge: karantinga tushgan DB avlodini qaytarish (hotfix, har qanday stansiya).
+
+  QAYERDA: stansiyada (AnyDesk), AZS ERP ishlaydigan OPERATOR Windows akkauntida.
+
+  1) Ro'yxat, hech narsa o'zgarmaydi:
+       powershell -NoProfile -ExecutionPolicy Bypass -File .\restore-db.ps1
+  2) Tanlangan avlodni qaytarish:
+       powershell -NoProfile -ExecutionPolicy Bypass -File .\restore-db.ps1 -Suffix 1791440447603
+
+  Nima qiladi: ilovani yopadi, JORIY db/salt/hwbind ni gen-current-&lt;vaqt&gt; papkaga ko'chiradi,
+  tanlangan .corrupt-&lt;Suffix&gt; db + salt ning NUSXASINI joyiga qo'yadi (asl .corrupt fayllar
+  tegilmaydi), ilovani yoqadi, portni kutadi, yangi karantin bo'lmaganini tekshiradi.
+  Ochilmasa o'zi orqaga qaytaradi: joriy DB joyiga, ilova yana yoqiladi. Hech narsa o'chirilmaydi.
+#&gt;
+param(
+  [string]$Dir = 'C:\ProgramData\AZS ERP',
+  [string]$Suffix = '',
+  [int]$Port = 3001,
+  [int]$WaitSec = 150,
+  [string]$Exe = (Join-Path $env:LOCALAPPDATA 'AZS ERP\app.exe'),
+  [string]$Backend = 'azs-edge',   # backend jarayon nomi (bench sinovida boshqa nom beriladi)
+  [switch]$NoApp   # bench: jarayonlarga tegmaydi, almashtirishdan keyin to'xtaydi
+)
+$ErrorActionPreference = 'Stop'
+$Dir  = (Resolve-Path -LiteralPath $Dir).Path
+$Exe  = [IO.Path]::GetFullPath($Exe)
+$BackendExe = "$Backend.exe"
+$db   = Join-Path $Dir 'azs-edge.db'
+$salt = "$db.salt"
+$mark = "$db.hwbind"
+$jrn  = "$db-journal"
+$ts   = Get-Date -Format 'yyyyMMdd-HHmmss'
+$startMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+
+function Hex([byte[]]$b) { ($b | ForEach-Object { $_.ToString('x2') }) -join ' ' }
+function Stop-Here([string]$why) { Write-Host "TO'XTADIM, hech narsa o'zgarmadi: $why"; exit 1 }
+function LocalTime([string]$ms) { try { [DateTimeOffset]::FromUnixTimeMilliseconds([int64]$ms).ToLocalTime().ToString('yyyy-MM-dd HH:mm:ss') } catch { '?' } }
+
+function Stop-App {
+  Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $Exe } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Stop-Process -Name $Backend -Force -ErrorAction SilentlyContinue
+  for ($i = 0; $i -lt 10; $i++) {
+    Start-Sleep 1
+    $left = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $Exe -or $_.Name -eq $BackendExe })
+    if ($left.Count -eq 0) { return }
+  }
+  throw "app.exe / $BackendExe hali ishlayapti, qo'lda yoping va qayta urinib ko'ring"
+}
+
+function Wait-Port([int]$sec) {
+  $t = Get-Date
+  while (((Get-Date) - $t).TotalSeconds -lt $sec) {
+    $c = New-Object Net.Sockets.TcpClient
+    try { if ($c.ConnectAsync('127.0.0.1', $Port).Wait(1500)) { return $true } } catch { } finally { $c.Dispose() }
+    Start-Sleep 2
+  }
+  return $false
+}
+
+# Yangi karantin: skript boshlangandan keyin paydo bo'lgan .corrupt-&lt;ms&gt; fayllar
+function Gen-Files { @(Get-ChildItem -LiteralPath $Dir -Filter 'azs-edge.db.corrupt-*' | Where-Object { $_.Name -match '^azs-edge\.db\.corrupt-\d{13}$' }) }
+function New-Quarantine { @(Gen-Files | Where-Object { [int64]($_.Name -replace '^.*corrupt-', '') -gt $startMs }) }
+
+# 0) Avlodlar ro'yxati (faqat &lt;13 raqam&gt; ko'rinishidagi haqiqiy karantin fayllari)
+$gens = Gen-Files | ForEach-Object {
+  $s = $_.Name -replace '^azs-edge\.db\.corrupt-', ''
+  $sf = "$salt.corrupt-$s"; $mf = "$mark.corrupt-$s"
+  [pscustomobject]@{
+    Suffix   = $s
+    Karantin = LocalTime $s
+    MB       = [math]::Round($_.Length / 1MB, 2)
+    OxirgiYozuv = $_.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')
+    Salt     = if (Test-Path -LiteralPath $sf) { 'bor' } else { 'YOQ' }
+    Marker   = if (Test-Path -LiteralPath $mf) { Hex ([IO.File]::ReadAllBytes($mf)) } else { '-' }
+  }
+} | Sort-Object { [int64]$_.Suffix }
+""
+"papka   : $Dir"
+if (Test-Path -LiteralPath $db) { $cur = Get-Item -LiteralPath $db; "joriy DB: $([math]::Round($cur.Length/1MB,2)) MB, oxirgi yozuv $($cur.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))" }
+"karantin avlodlari:"
+if ($gens) { $gens | Format-Table -AutoSize | Out-String -Width 160 } else { "  (yo'q)" }
+if (-not $Suffix) { "Qaytarish uchun: -Suffix &lt;raqam&gt;   (Salt 'YOQ' bo'lgan avlodni ochib bo'lmaydi)"; exit 0 }
+
+# 1) Preflight
+$oldDb = "$db.corrupt-$Suffix"; $oldSalt = "$salt.corrupt-$Suffix"
+if (-not (Test-Path -LiteralPath $oldDb))   { Stop-Here "avlod topilmadi: $oldDb" }
+if (-not (Test-Path -LiteralPath $oldSalt)) { Stop-Here "bu avlodning salt fayli yo'q, DB ochilmaydi: $oldSalt" }
+$oldLen = (Get-Item -LiteralPath $oldDb).Length
+if ($oldLen -lt 65536 -or ($oldLen % 4096) -ne 0) { Stop-Here "avlod fayli g'alati ($oldLen bayt), 4096 ga bo'linmaydi yoki juda kichik" }
+if (Test-Path -LiteralPath $jrn)              { Stop-Here "joriy DB yonida journal bor ($jrn). Ilova yozuv o'rtasida yoki boshqa holat." }
+if (-not (Test-Path -LiteralPath $db))        { Stop-Here "joriy DB yo'q: $db" }
+if ($Suffix -notmatch '^\d{13}$')             { Stop-Here "Suffix 13 xonali raqam bo'lishi kerak (ro'yxatdagi Suffix ustuni)" }
+if ((New-Quarantine).Count -gt 0)             { Stop-Here "vaqt g'alati: kelajakdagi .corrupt fayl bor" }
+if (-not $NoApp -and -not (Test-Path -LiteralPath $Exe)) { Stop-Here "launcher topilmadi: $Exe. Operator akkauntida ishga tushiring." }
+"tanlandi: $Suffix  ($(LocalTime $Suffix), $([math]::Round($oldLen/1MB,2)) MB)"
+
+# 2) Ilovani to'xtatish
+if (-not $NoApp) { Stop-App; "ilova to'xtatildi" }
+
+# 3) Joriy avlodni chetga (ko'chirish, o'chirish emas)
+$keep = Join-Path $Dir "gen-current-$ts"
+New-Item -ItemType Directory -Path $keep | Out-Null
+foreach ($f in @($db, $salt, $mark)) { if (Test-Path -LiteralPath $f) { Move-Item -LiteralPath $f -Destination $keep } }
+"joriy DB chetga: $keep  ($((Get-ChildItem -LiteralPath $keep).Count) fayl)"
+
+# 4) Tanlangan avlodning NUSXASI joyiga (marker yo'q: dastur ikkala kalitni sinaydi va o'zi yozadi)
+Copy-Item -LiteralPath $oldDb -Destination $db
+Copy-Item -LiteralPath $oldSalt -Destination $salt
+# Administrator sifatida ochilgan PowerShell'da nusxaning egasi "Administrators" bo'ladi va oddiy
+# (UAC-siz) ishlaydigan ilova uni faqat o'qiy oladi -&gt; SQLITE_READONLY. Shu akkauntga to'liq huquq.
+foreach ($f in @($db, $salt)) { $null = &amp; icacls $f /grant "${env:USERNAME}:(F)" }
+"joyiga qo'yildi: azs-edge.db + .salt (nusxa, asl .corrupt fayllar tegilmadi; huquq: $env:USERNAME to'liq)"
+
+function Rollback([string]$why) {
+  "ORQAGA QAYTARILMOQDA: $why"
+  if (-not $NoApp) { try { Stop-App } catch { "ogohlantirish: $($_.Exception.Message)" } }
+  foreach ($f in @($db, $salt, $mark)) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }   # faqat nusxalar
+  foreach ($q in (New-Quarantine)) {                                                                                 # nusxaning karantini, asl emas
+    foreach ($p in @($q.FullName, "$salt.corrupt-$($q.Name -replace '^.*corrupt-','')", "$mark.corrupt-$($q.Name -replace '^.*corrupt-','')")) {
+      if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force }
+    }
+  }
+  Get-ChildItem -LiteralPath $keep | ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination $Dir }
+  Remove-Item -LiteralPath $keep -Force
+  if (-not $NoApp) { Start-Process -FilePath $Exe }
+  "joriy DB joyiga qaytdi, ilova yoqildi. Hech narsa yo'qolmadi."
+}
+
+if ($NoApp) { "NoApp: ilova ishga tushirilmadi (bench). Almashtirish holatida to'xtadi."; exit 0 }
+
+# 5) Yoqish va tekshirish
+Start-Process -FilePath $Exe
+"ilova yoqildi, $WaitSec s gacha kutilmoqda..."
+$up = Wait-Port $WaitSec
+$q = New-Quarantine
+if ($q.Count -gt 0) {
+  Rollback "ilova qaytarilgan DB ni OCHA OLMADI va uni karantinga tushirdi (kalit mos emas?)"
+  "oxirgi xato (logs\error.log):"; Get-Content -LiteralPath (Join-Path $Dir 'logs\error.log') -Tail 8 -ErrorAction SilentlyContinue
+  exit 2
+}
+if (-not $up) {
+  Rollback "port $Port $WaitSec s ichida ochilmadi"
+  "oxirgi xato (logs\error.log):"; Get-Content -LiteralPath (Join-Path $Dir 'logs\error.log') -Tail 8 -ErrorAction SilentlyContinue
+  exit 3
+}
+""
+"NATIJA  : OK, $Suffix avlodi ishlayapti, backend $Port portda"
+"db      : $([math]::Round((Get-Item -LiteralPath $db).Length/1MB,2)) MB"
+"marker  : " + $(if (Test-Path -LiteralPath $mark) { Hex ([IO.File]::ReadAllBytes($mark)) } else { "hali yozilmagan" })
+"joriy avlod saqlandi: $keep  (o'chirmang)"
+'@ | Set-Content -Path $f -Encoding ASCII
+"yo'l: $f | qator: $((Get-Content $f).Count)"; $null = [scriptblock]::Create((Get-Content -Raw $f)); "parse OK"</code></pre>
+          </figure>
+          <p class="expect"><span class="pill ok">Kutilgan</span><code>qator: 152</code> va <code>parse OK</code>.</p>
+        </div>
+      </li>
+      <li>
+        <div class="step">
+          <div class="check-head"><span class="chip k-ps">Monoblok</span><h3>Zaxira nusxa va avlodlar ro'yxati</h3></div>
+          <figure class="cmd ps">
+            <figcaption><span class="label">Monoblok · PowerShell</span><button type="button" class="copy">Nusxa</button></figcaption>
+            <pre><code>$d = [Environment]::GetFolderPath('Desktop'); $b = "$d\azs-erp-backup-$(Get-Date -Format yyyyMMdd-HHmm)"; New-Item -ItemType Directory -Path $b | Out-Null; Copy-Item "C:\ProgramData\AZS ERP\azs-edge.db*" -Destination $b; Get-ChildItem $b | Measure-Object Length -Sum | Select-Object Count, Sum
+powershell -NoProfile -ExecutionPolicy Bypass -File "$d\restore-db.ps1"</code></pre>
+          </figure>
+          <figure class="cmd out">
+            <figcaption><span class="label">Kutilgan chiqish · ro'yxat (misol, YOYILMA-MAIN)</span></figcaption>
+            <pre><code>Suffix        Karantin              MB OxirgiYozuv         Salt Marker
+------        --------              -- -----------         ---- ------
+1790832199003 2026-10-01 10:23:19 0,42 2026-10-01 10:17:32 bor  30
+1791122912701 2026-10-04 19:08:32 7,86 2026-10-04 18:57:45 bor  00
+1791440447603 2026-10-08 11:20:47 7,81 2026-10-08 11:18:08 bor  00</code></pre>
+          </figure>
+          <p class="muted"><code>Marker 00</code> = aynan shu sabab. <code>Salt YOQ</code> bo'lgan avlodni ochib bo'lmaydi. Kichik (0.4 MB) avlod odatda o'rnatish paytidagi bo'sh baza.</p>
+        </div>
+      </li>
+      <li>
+        <div class="step">
+          <div class="check-head"><span class="chip k-ps">Monoblok</span><h3>Tanlangan avlodni qaytaring, 3 daqiqagacha kuting</h3></div>
+          <p>Raqamni ro'yxatdan oling (misolda eng oxirgi katta avlod):</p>
+          <figure class="cmd ps">
+            <figcaption><span class="label">Monoblok · PowerShell</span><button type="button" class="copy">Nusxa</button></figcaption>
+            <pre><code>powershell -NoProfile -ExecutionPolicy Bypass -File "$([Environment]::GetFolderPath('Desktop'))\restore-db.ps1" -Suffix 1791440447603</code></pre>
+          </figure>
+          <figure class="cmd out">
+            <figcaption><span class="label">Kutilgan chiqish · oxiri</span></figcaption>
+            <pre><code>NATIJA  : OK, 1791440447603 avlodi ishlayapti, backend 3001 portda
+db      : 7.81 MB
+marker  : 31
+joriy avlod saqlandi: C:\ProgramData\AZS ERP\gen-current-20261018-122312  (o'chirmang)</code></pre>
+          </figure>
+          <p class="expect"><span class="pill bad">ORQAGA QAYTARILMOQDA</span>chiqsa ham xavf yo'q: skript bo'sh bazani joyiga qaytargan, ilova ishlaydi. Chiqishni to'liq saqlab, yuboring.</p>
+        </div>
+      </li>
+      <li>
+        <div class="step">
+          <div class="check-head"><span class="chip k-ui">Ilova</span><h3>Keyin ilovada</h3></div>
+          <p>Login qiling: kolonkalar, operatorlar, o'sha avlod davridagi sotuvlar ko'rinadi. Keyin: (1) avloddagi eski ochiq smenani yopib yangisini oching; (2) tank qoldig'i avlod tugagan kundagi holat, CEO paneldan inventarizatsiya kiriting; (3) 2-qadamdagi <code>attrib +R</code> himoyasini qo'ying.</p>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="traps">
+    <h2 id="traps">Tuzoqlar (hammasi bir marta bo'lgan)</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Belgi</th><th>Sabab</th><th>Yechim</th></tr></thead>
+        <tbody>
+          <tr><td>Tiklashdan keyin <code>SQLITE_READONLY</code>, litsenziya saqlanmaydi</td><td>Nusxa administrator oynasida yaratilgan, egasi «Administrators», ilova yoza olmaydi</td><td><code>icacls "C:\ProgramData\AZS ERP\azs-edge.db" /grant "Admin:(F)"</code> (akkaunt nomini o'zingiznikiga almashtiring). Skript buni o'zi qiladi.</td></tr>
+          <tr><td><code>Compress-Archive</code> xato beradi</td><td>Launcher <code>logs\app.log</code> ni ushlab turadi</td><td>Zip o'rniga papka nusxasi: <code>Copy-Item "C:\ProgramData\AZS ERP\azs-edge.db*"</code></td></tr>
+          <tr><td><code>Desktop\…ps1</code> topilmadi</td><td>Ish stoli OneDrive'ga yo'naltirilgan</td><td>Hamma buyruqda <code>[Environment]::GetFolderPath('Desktop')</code> ishlatilgan</td></tr>
+          <tr><td>Baza qaytdi, lekin «Litsenziya faol emas», logda har so'rov <code>401</code></td><td>Bazaga aloqasi yo'q. Sababni cloud yozib beradi: <code>unknown tenant</code> (tenant admin panelda o'chirilgan), <code>bad token</code> (kalit almashgan), <code>no such branch</code></td><td>Tenantni faollashtiring / sync-issue.html runbook. «Generatsiya» bosilmaydi.</td></tr>
+          <tr><td>Uchta avlod, tarix bo'lingan</td><td>Svet bir necha marta o'chib-yongan, har safar yangi avlod</td><td>Bittasini tanlang. To'liq tarix cloudda. Cloud'dan tiklash funksiyasi rejada.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="dont">
+    <h2 id="dont">Qilmang</h2>
+    <ul class="donts">
+      <li><p><code>.corrupt-*</code>, <code>gen-current-*</code>, <code>backup-*</code> fayllarini o'chirmang. Ular yagona lokal nusxa.</p></li>
+      <li><p><code>.hwbind</code> ga Notepad bilan yozmang: ko'rinmas belgi qo'shadi, fayl yana buziladi.</p></li>
+      <li><p>Ilovani qayta o'rnatmang va eski zip'dan install.bat'ni ishga tushirmang: ma'lumot <code>C:\ProgramData\AZS ERP</code> da, o'rnatish uni o'zgartirmaydi, install.bat esa kalitni buzishi mumkin.</p></li>
+      <li><p>Avlod bazasini qo'lda nomini o'zgartirib qo'ymang: salt ham birga qaytishi shart, aks holda yana karantin bo'ladi. Faqat skript.</p></li>
+      <li><p>Svet o'chib-yonadigan stansiyaga kichik UPS qo'ying. 10 daqiqa yetadi.</p></li>
+    </ul>
+  </section>
+
+  <footer>AZS ERP · edge 1.0.44–1.0.45 · hodisalar: YOYILMA 01.10.2026, YOYILMA-MAIN 04.10 va 08.10.2026 · qo'llanma 18.10.2026 · skriptlar bench da va stansiyada sinalgan (PowerShell 5.1)</footer>
+</main>
+
+<div class="sr-only" aria-live="polite" id="copy-status"></div>
+<script>
+  (() => {
+    const status = document.getElementById('copy-status');
+    document.querySelectorAll('.copy').forEach((btn) => {
+      const label = btn.textContent;
+      let timer;
+      btn.addEventListener('click', async () => {
+        const code = btn.closest('.cmd').querySelector('code');
+        const text = code.textContent.replace(/\n+$/, '');
+        let msg;
+        try {
+          await navigator.clipboard.writeText(text);
+          msg = 'Nusxalandi';
+        } catch (e) {
+          const range = document.createRange();
+          range.selectNodeContents(code);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+          msg = 'Belgilandi, Ctrl+C bosing';
+        }
+        btn.textContent = msg;
+        status.textContent = msg;
+        clearTimeout(timer);
+        timer = setTimeout(() => { btn.textContent = label; }, 1800);
+      });
+    });
+  })();
+</script>
+</body>
+</html>

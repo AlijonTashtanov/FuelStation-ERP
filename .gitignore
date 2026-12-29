@@ -1,0 +1,48 @@
+node_modules/
+dist/
+build/
+coverage/
+*.log
+*.tsbuildinfo
+.env
+.env.local
+.env.production
+backend/uploads/
+backend/logs/
+frontend/dist/
+frontend/vite.config.js
+frontend/vite.config.d.ts
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.claude/
+# Faza D build artifacts (native addon + packaged exe + Tauri desktop)
+backend/dist-exe/
+# Local station (edge) build used by benzin-local/start-edge.ps1
+backend/dist-edge/
+# Tauri: bundled sidecar (140MB, copied from backend/dist-exe by build.ps1) +
+# Rust build output. Source (src/, Cargo.toml, tauri.conf.json, icons/, splash/,
+# build.ps1) IS committed so the installer can be rebuilt.
+desktop/src-tauri/resources/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+release/
+ 
+# The Tauri bundle zip + OTA releases (desktop/releases/) ARE committed so
+# deploy.yml syncs them to the VPS (admin serves OTA from EDGE_RELEASES_DIR).
+# release-edge.ps1 prunes releases/ to the last few versions to bound repo growth.
+# The retired NSSM service bundle + its nssm.exe stay out of git.
+desktop/azs-edge-ready.zip
+desktop/edge-service/tools/nssm.exe
+# runtime audit/logs (root)
+/logs/
+# local demo run (scripts/dev-sim.ps1): SQLite database + its generated keys
+/.dev-data/
+
+# downloaded per-fillial test bundles (root)
+azs-edge-tauri-msi-*.zip
+firmware/*
+circuit/*
+# board firmware images travel with a release, never with the source (desktop/dongle-fw/README.md)
+desktop/dongle-fw/*.pbfw

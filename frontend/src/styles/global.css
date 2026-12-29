@@ -1,0 +1,1237 @@
+:root {
+  font-family: Inter, -apple-system, "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+
+  /* ── Brand + premium design tokens (shared with azs-erp-landing / CEO) ── */
+  --azs-brand: #f59e0b;          /* amber — fuel/LPG accent */
+  --azs-brand-2: #fbbf24;
+  --azs-brand-blue: #3b82f6;     /* gas accent */
+  /* Brand inks recolour the "AZS"/"ERP" wordmark per chrome (ink-2 = light
+     "AZS", ink = bright "ERP"). The logo mark itself is a fixed warm gold.
+     Default (no chrome) ink = gold to match the mark; mode-adaptive below. */
+  --azs-brand-ink: #d97706;      /* "ERP" on the default light sidebar */
+  --azs-radius: 12px;
+  --azs-radius-sm: 9px;
+  --azs-shadow-sm: 0 1px 2px rgba(15, 23, 42, .06), 0 1px 3px -1px rgba(15, 23, 42, .07);
+  --azs-shadow-md: 0 8px 20px -8px rgba(15, 23, 42, .16), 0 2px 6px -2px rgba(15, 23, 42, .08);
+}
+
+html.dark {
+  --azs-shadow-sm: 0 1px 2px rgba(0, 0, 0, .45);
+  --azs-shadow-md: 0 10px 28px -10px rgba(0, 0, 0, .65), 0 2px 6px -2px rgba(0, 0, 0, .4);
+  --azs-brand-ink: #fbbf24;      /* brighter "ERP" on the default dark sidebar */
+}
+
+html, body, #root { height: 100%; margin: 0; }
+
+body { background: var(--gray-1); color: var(--gray-12); }
+
+/* One-shot, GPU-only entrance (opacity + transform). Each route's content
+   fades up once on mount — no infinite loops, no layout thrash, no blur. */
+@keyframes azsFadeUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: none; }
+}
+.azs-page > * { animation: azsFadeUp .3s cubic-bezier(.22, .7, .2, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .azs-page > *, .azs-kpi, .azs-pump-card { animation: none !important; }
+}
+
+.azs-shell { display: grid; grid-template-columns: fit-content(280px) 1fr;
+  height: 100vh; transition: grid-template-columns 180ms ease; }
+.azs-shell[data-sidebar="collapsed"] { grid-template-columns: 64px 1fr; }
+.azs-sidebar {
+  background: var(--azs-chrome-bg, var(--color-panel-solid));
+  color: var(--azs-chrome-fg, var(--gray-12));
+  border-right: 1px solid var(--azs-chrome-border, var(--gray-5));
+  padding: 16px 8px; overflow-y: auto; overflow-x: hidden;
+  position: relative; z-index: 2;
+}
+.azs-topbar { position: relative; z-index: 1; }
+.azs-sidebar-toggle {
+  background: var(--azs-chrome-hover, var(--accent-3));
+  border: 1px solid var(--azs-chrome-border, var(--gray-5));
+  cursor: pointer;
+  color: var(--azs-chrome-fg, var(--gray-12));
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; padding: 0; border-radius: 6px;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.azs-sidebar-toggle:hover {
+  background: var(--azs-chrome-active, var(--accent-4));
+  color: var(--azs-chrome-active-fg, var(--accent-11));
+}
+.azs-sidebar-toggle svg { display: block; }
+.azs-nav-icon {
+  width: 20px; height: 20px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  opacity: .9; transition: opacity 130ms ease, transform 130ms ease;
+}
+.azs-nav-icon svg { display: block; }
+.azs-nav-label { white-space: nowrap; overflow: hidden; }
+.azs-shell[data-sidebar="collapsed"] .azs-brand,
+.azs-shell[data-sidebar="collapsed"] .azs-brand-text,
+.azs-shell[data-sidebar="collapsed"] .azs-nav-label,
+.azs-shell[data-sidebar="collapsed"] .azs-admin-label { display: none; }
+.azs-shell[data-sidebar="collapsed"] .azs-nav-link { justify-content: center; padding: 9px 0; }
+.azs-content { display: flex; flex-direction: column; min-width: 0; height: 100vh; overflow: hidden; }
+.azs-topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--gray-5);
+}
+.azs-brand { color: var(--azs-chrome-fg, var(--accent-11)); }
+.azs-page { padding: 24px; overflow-y: auto; flex: 1; }
+
+/* Left cluster: the fillial name only (premium gradient wordmark feel). */
+.azs-topbar__fillial {
+  font-weight: 700; font-size: 17px; letter-spacing: .2px;
+  color: var(--gray-12);
+  background: linear-gradient(90deg, var(--accent-11), color-mix(in srgb, var(--accent-11) 60%, var(--gray-12)));
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent;
+  white-space: nowrap;
+}
+
+/* Live clock, absolutely centred so the left (fillial) + right (controls)
+   clusters never push it off-centre. Lightweight & simple — clean typography,
+   no pill/box — but cool: a pulsing accent dot + accent tabular time. */
+.azs-clock {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  display: inline-flex; align-items: center; gap: 11px;
+  font-size: 16px; line-height: 1; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+/* Static on purpose: an infinite box-shadow pulse here repainted every frame,
+   all day, on the GPU-less kiosk monoblock. */
+.azs-clock__live {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--accent-9);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent-9) 65%, transparent);
+}
+.azs-clock__date { font-weight: 500; letter-spacing: .2px; color: var(--gray-11); }
+.azs-clock__sep { width: 1px; height: 16px; border-radius: 1px; background: var(--gray-6); }
+.azs-clock__time { font-weight: 600; font-size: 17px; letter-spacing: .5px; color: var(--accent-11); }
+
+/* Narrow screens: drop the centre clock so it can't overlap the clusters. */
+@media (max-width: 860px) { .azs-clock { display: none; } }
+
+/* Sidebar header brand — the AZS ERP mark/wordmark, links home. Expanded shows
+   the wordmark; the 64px rail shows the square badge. */
+.azs-brand-link {
+  display: inline-flex; align-items: center;
+  padding: 2px 4px; border-radius: 8px;
+  transition: background 120ms ease;
+}
+.azs-brand-link:hover { background: var(--azs-chrome-hover, var(--gray-3)); }
+
+/* Brand wordmark — mark + "AZS"/"ERP", both coordinated to the sidebar palette
+   via the brand inks (ink-2 = light "AZS", ink = bright "ERP"). */
+.logo { display: inline-flex; align-items: center; gap: 10px; }
+/* The mark is a fixed warm-gold flame (set in Logo.tsx / azs-mark.svg); only
+   the wordmark text below recolours with the palette. */
+.logo-mark { display: block; flex-shrink: 0; }
+.logo__text { display: flex; flex-direction: column; line-height: 1.05; }
+.logo__name {
+  font-weight: 700; font-size: 18px; letter-spacing: .02em;
+  /* "AZS" → light ink on colored chromes; falls back to the panel text colour
+     on the default chrome / login so it stays readable. */
+  color: var(--azs-brand-ink-2, inherit);
+}
+.logo__name b { color: var(--azs-brand-ink, var(--azs-brand)); font-weight: 700; }
+.logo__tag {
+  font-size: 10px; letter-spacing: .07em; margin-top: 2px;
+  color: var(--azs-chrome-fg-muted, var(--gray-11));
+}
+/* Product descriptor under the wordmark (e.g. "Client Terminal" on login). */
+.logo__sub {
+  font-size: 10px; font-weight: 600; letter-spacing: .18em; margin-top: 3px;
+  text-transform: uppercase;
+  color: var(--azs-chrome-fg-muted, var(--gray-11));
+}
+/* Collapsed sidebar (64px rail): stack the header vertically so both the
+   logo AND the toggle stay reachable — without the toggle the user has no
+   way back to the expanded view. */
+.azs-shell[data-sidebar="collapsed"] .azs-header {
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.azs-nav-link {
+  position: relative;
+  display: flex; align-items: center; gap: 11px;
+  padding: 9px 11px; margin: 1px 0; border-radius: var(--azs-radius-sm);
+  color: var(--azs-chrome-fg, var(--gray-12));
+  text-decoration: none; font-size: 14px; font-weight: 500; cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+.azs-nav-link:hover { background: var(--azs-chrome-hover, var(--accent-3)); }
+.azs-nav-link:hover .azs-nav-icon { opacity: 1; transform: scale(1.06); }
+.azs-nav-link.active {
+  background: var(--azs-chrome-active, var(--accent-4));
+  color: var(--azs-chrome-active-fg, var(--accent-11));
+  font-weight: 600;
+}
+.azs-nav-link.active .azs-nav-icon { opacity: 1; }
+/* Brand accent bar on the active item — coordinated with the palette ink. */
+.azs-nav-link.active::before {
+  content: ""; position: absolute; left: -8px; top: 50%;
+  transform: translateY(-50%);
+  width: 3px; height: 18px; border-radius: 0 3px 3px 0;
+  background: var(--azs-brand-ink, var(--azs-brand));
+}
+.azs-shell[data-sidebar="collapsed"] .azs-nav-link.active::before { left: -8px; }
+.azs-admin-label {
+  color: var(--azs-chrome-fg-muted, var(--gray-11));
+  font-size: 11px; letter-spacing: .6px;
+}
+
+/* Premium chrome presets (sidebar + topbar fixed color, ignore light/dark mode).
+   Deep, designer tones; each carries a coordinated --azs-brand-ink for "ERP". */
+html[data-chrome="slate"]    { --azs-chrome-bg:#1e293b; --azs-chrome-fg:#f1f5f9; --azs-chrome-fg-muted:rgba(241,245,249,.55); --azs-chrome-hover:rgba(255,255,255,.07); --azs-chrome-active:rgba(255,255,255,.14); --azs-chrome-active-fg:#ffffff; --azs-chrome-border:rgba(255,255,255,.08); --azs-brand-ink:#38bdf8; --azs-brand-ink-2:#bae6fd; }
+html[data-chrome="graphite"] { --azs-chrome-bg:#18181b; --azs-chrome-fg:#e4e4e7; --azs-chrome-fg-muted:rgba(228,228,231,.55); --azs-chrome-hover:rgba(255,255,255,.06); --azs-chrome-active:rgba(255,255,255,.13); --azs-chrome-active-fg:#ffffff; --azs-chrome-border:rgba(255,255,255,.07); --azs-brand-ink:#fbbf24; --azs-brand-ink-2:#fde68a; }
+html[data-chrome="indigo"]   { --azs-chrome-bg:#1e1b4b; --azs-chrome-fg:#e0e7ff; --azs-chrome-fg-muted:rgba(224,231,255,.6);  --azs-chrome-hover:rgba(255,255,255,.08); --azs-chrome-active:rgba(255,255,255,.16); --azs-chrome-active-fg:#ffffff; --azs-chrome-border:rgba(255,255,255,.08); --azs-brand-ink:#818cf8; --azs-brand-ink-2:#c7d2fe; }
+html[data-chrome="violet"]   { --azs-chrome-bg:#2e1065; --azs-chrome-fg:#ede9fe; --azs-chrome-fg-muted:rgba(237,233,254,.6);  --azs-chrome-hover:rgba(255,255,255,.08); --azs-chrome-active:rgba(255,255,255,.16); --azs-chrome-active-fg:#ffffff; --azs-chrome-border:rgba(255,255,255,.08); --azs-brand-ink:#a78bfa; --azs-brand-ink-2:#ddd6fe; }
+html[data-chrome="emerald"]  { --azs-chrome-bg:#064e3b; --azs-chrome-fg:#d1fae5; --azs-chrome-fg-muted:rgba(209,250,229,.6);  --azs-chrome-hover:rgba(255,255,255,.08); --azs-chrome-active:rgba(255,255,255,.16); --azs-chrome-active-fg:#ffffff; --azs-chrome-border:rgba(255,255,255,.08); --azs-brand-ink:#34d399; --azs-brand-ink-2:#a7f3d0; }
+html[data-chrome="cyan"]     { --azs-chrome-bg:#083344; --azs-chrome-fg:#cffafe; --azs-chrome-fg-muted:rgba(207,250,254,.6);  --azs-chrome-hover:rgba(255,255,255,.08); --azs-chrome-active:rgba(255,255,255,.16); --azs-chrome-active-fg:#ffffff; --azs-chrome-border:rgba(255,255,255,.08); --azs-brand-ink:#22d3ee; --azs-brand-ink-2:#a5f3fc; }
+html[data-chrome="rose"]     { --azs-chrome-bg:#4c0519; --azs-chrome-fg:#ffe4e6; --azs-chrome-fg-muted:rgba(255,228,230,.6);  --azs-chrome-hover:rgba(255,255,255,.08); --azs-chrome-active:rgba(255,255,255,.16); --azs-chrome-active-fg:#ffffff; --azs-chrome-border:rgba(255,255,255,.08); --azs-brand-ink:#fb7185; --azs-brand-ink-2:#fecdd3; }
+html[data-chrome="amber"]    { --azs-chrome-bg:#451a03; --azs-chrome-fg:#fed7aa; --azs-chrome-fg-muted:rgba(254,215,170,.6);  --azs-chrome-hover:rgba(255,255,255,.07); --azs-chrome-active:rgba(255,255,255,.15); --azs-chrome-active-fg:#ffffff; --azs-chrome-border:rgba(255,255,255,.08); --azs-brand-ink:#fbbf24; --azs-brand-ink-2:#fde68a; }
+
+/* Chrome color swatch (settings picker) */
+.azs-chrome-swatch {
+  width: 30px; height: 30px; border-radius: 9px; cursor: pointer; padding: 0;
+  border: 1px solid rgba(255, 255, 255, .12); outline: 1px solid var(--gray-5);
+  background-size: cover; background-position: center;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), var(--azs-shadow-sm);
+  transition: transform .14s ease, box-shadow .16s ease, outline-color .15s ease;
+}
+.azs-chrome-swatch:hover { transform: translateY(-2px) scale(1.06); }
+.azs-chrome-swatch.is-active {
+  outline: 2px solid var(--accent-9); outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--accent-a4), var(--azs-shadow-md);
+}
+
+
+.azs-card { padding: 16px; border-radius: var(--azs-radius); background: var(--color-panel-solid);
+            border: 1px solid var(--gray-4); box-shadow: var(--azs-shadow-sm); }
+
+.azs-grid { display: grid; gap: 16px; }
+.azs-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.azs-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.azs-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+/* ── Premium KPI / stat card (colourful icon chip + big tabular figure) ── */
+.azs-kpi {
+  position: relative; overflow: hidden;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 15px 16px; border-radius: var(--azs-radius);
+  background: var(--color-panel-solid); border: 1px solid var(--gray-4);
+  box-shadow: var(--azs-shadow-sm);
+}
+.azs-kpi__head { display: flex; align-items: center; gap: 9px; }
+.azs-kpi__chip {
+  width: 32px; height: 32px; border-radius: 9px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.azs-kpi__chip svg { display: block; }
+.azs-kpi__label { font-size: 12px; color: var(--gray-11); line-height: 1.25; }
+.azs-kpi__value {
+  font-size: 23px; font-weight: 700; line-height: 1.1; letter-spacing: -.4px;
+  font-variant-numeric: tabular-nums;
+}
+.azs-kpi__value .unit { font-size: 13px; font-weight: 500; color: var(--gray-10); margin-left: 4px; }
+.azs-kpi__sub { font-size: 12px; color: var(--gray-10); }
+
+/* Responsive KPI row — equal-width cards that wrap. */
+.azs-kpi-row { display: flex; gap: 12px; flex-wrap: wrap; }
+.azs-kpi-row > .azs-kpi { flex: 1 1 170px; min-width: 160px; }
+
+.azs-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.azs-table thead th {
+  font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .5px;
+  color: var(--gray-11); background: var(--gray-2);
+  padding: 10px 12px; text-align: left; position: sticky; top: 0; z-index: 1;
+  border-bottom: 1px solid var(--gray-5);
+}
+.azs-table tbody td { padding: 11px 12px; border-bottom: 1px solid var(--gray-3); text-align: left; }
+.azs-table tbody tr { transition: background-color 110ms ease; }
+.azs-table tbody tr:hover td { background: var(--accent-2); }
+.azs-table tbody tr:last-child td { border-bottom: none; }
+
+.azs-pump-card { cursor: pointer; transition: transform .12s; position: relative; overflow: hidden; }
+.azs-pump-card:hover { transform: translateY(-2px); }
+/* Card tint for a FINISHED fill sitting on the tablo (Dashboard cardBg): green when
+   the dose reached its target, amber otherwise. Light: Radix has no step 1.5, so
+   blend 1↔2. Dark: steps 1–2 are DARKER than the plain card surface (slate-2), so
+   that blend read as a hole — blend 2↔3 there: lighter than the card, still darker
+   than the «filling» green-3. */
+.azs-pump-card {
+  --azs-done-green: color-mix(in srgb, var(--green-1), var(--green-2));
+  --azs-done-amber: color-mix(in srgb, var(--amber-1), var(--amber-2));
+}
+html.dark .azs-pump-card {
+  --azs-done-green: color-mix(in srgb, var(--green-2), var(--green-3));
+  --azs-done-amber: color-mix(in srgb, var(--amber-2), var(--amber-3));
+}
+
+.azs-clickable-card { transition: box-shadow .14s ease, transform .14s ease; }
+.azs-clickable-card:hover { box-shadow: var(--azs-shadow-md); transform: translateY(-2px); }
+.azs-pump-card .led { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+.led-green { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
+.led-amber  { background: #f59e0b; box-shadow: 0 0 6px #f59e0b; }
+.led-red    { background: #ef4444; box-shadow: 0 0 6px #ef4444; }
+.led-gray   { background: #94a3b8; }
+
+/* ── Reservoir (tank) panel — kept from the new design ─────────────────── */
+.azs-readout {
+  position: relative; overflow: hidden;
+  border-radius: var(--azs-radius);
+  border: 1px solid var(--gray-a5);
+  background: linear-gradient(160deg, var(--gray-2), var(--color-panel-solid));
+  padding: 16px 18px;
+}
+html.dark .azs-readout { background: linear-gradient(160deg, var(--gray-3), var(--gray-1)); }
+.azs-readout--warn { border-color: var(--amber-7); }
+.azs-readout--danger { border-color: var(--red-7); box-shadow: inset 0 0 0 1px var(--red-a4); }
+
+.kbd { display: inline-block; border: 1px solid var(--gray-6); border-radius: 4px; padding: 1px 6px; font-size: 12px;
+       background: var(--gray-3); color: var(--gray-12); }
+.muted { color: var(--gray-11); }
+
+/* ---------- Toaster ----------
+   Bottom-centre dark "pill" (owner 2026-11-05): dark in both themes for contrast, no
+   blur / backdrop-filter (the kiosk monoblock stutters on them), a coloured icon chip,
+   and a thin bar along the bottom edge showing the time left — it pauses while the
+   pointer is over the toast, exactly like the store's dismiss timer. */
+.azs-toast-viewport {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  width: max-content; max-width: calc(100vw - 32px);
+  margin: 0; padding: 0; list-style: none;
+  z-index: 9999; outline: none;
+}
+.azs-toast {
+  --azs-toast-accent: var(--gray-9);
+  position: relative; overflow: hidden;
+  /* One fixed width for every toast — sized to its text, a stack read as ragged. */
+  width: 400px; max-width: calc(100vw - 32px); box-sizing: border-box;
+  display: flex; gap: 12px; align-items: center;
+  background: #15171c;
+  color: #f4f5f7;
+  border: 1px solid rgba(255, 255, 255, .07);
+  border-radius: 14px;
+  padding: 11px 10px 13px 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 14px 34px -14px rgba(0, 0, 0, .55), 0 2px 6px rgba(0, 0, 0, .16);
+  animation: toastIn 180ms cubic-bezier(.2, .8, .2, 1);
+}
+html.dark .azs-toast {
+  background: #1e2128;
+  border-color: rgba(255, 255, 255, .11);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 14px 34px -14px rgba(0, 0, 0, .8);
+}
+.azs-toast[data-state="closed"] { animation: toastOut 140ms ease-in forwards; }
+.azs-toast[data-swipe="move"] { transform: translateY(var(--radix-toast-swipe-move-y)); }
+.azs-toast[data-swipe="cancel"] { transform: translateY(0); transition: transform 160ms ease-out; }
+.azs-toast[data-swipe="end"] { animation: toastSwipeOut 120ms ease-out forwards; }
+.azs-toast-icon {
+  width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center; flex-shrink: 0;
+  color: var(--azs-toast-accent);
+  background: color-mix(in srgb, var(--azs-toast-accent) 20%, transparent);
+}
+.azs-toast-icon svg { display: block; width: 15px; height: 15px; }
+.azs-toast-body { flex: 1; min-width: 0; }
+.azs-toast-title { font-weight: 600; font-size: 13.5px; line-height: 1.3; color: #f4f5f7; }
+.azs-toast-desc { font-size: 12.5px; color: #a9afba; line-height: 1.45; margin-top: 2px;
+  white-space: pre-line; word-break: break-word; }
+.azs-toast-close {
+  background: transparent; border: 0; cursor: pointer; font-size: 17px;
+  color: #8a909c; padding: 3px 6px; line-height: 1; border-radius: 8px;
+  flex-shrink: 0; align-self: flex-start; transition: background-color .12s ease, color .12s ease;
+}
+.azs-toast-close:hover { color: #fff; background: rgba(255, 255, 255, .08); }
+.azs-toast-time {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+  background: var(--azs-toast-accent); opacity: .9;
+  transform-origin: left center;
+  animation: azsToastTime var(--azs-toast-ms, 5000ms) linear forwards;
+}
+.azs-toast:hover .azs-toast-time { animation-play-state: paused; }
+
+.azs-toast--success { --azs-toast-accent: var(--green-9); }
+.azs-toast--error { --azs-toast-accent: var(--red-9); }
+.azs-toast--info { --azs-toast-accent: var(--blue-9); }
+.azs-toast--warning { --azs-toast-accent: var(--amber-9); }
+
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes toastOut {
+  from { opacity: 1; transform: translateY(0); }
+  to   { opacity: 0; transform: translateY(10px); }
+}
+@keyframes toastSwipeOut {
+  from { transform: translateY(var(--radix-toast-swipe-end-y)); }
+  to   { transform: translateY(120%); opacity: 0; }
+}
+@keyframes azsToastTime {
+  from { transform: scaleX(1); }
+  to   { transform: scaleX(0); }
+}
+
+/* ---------- Misc ---------- */
+.azs-status-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 500;
+}
+.text-mono { font-variant-numeric: tabular-nums; }
+.cursor-pointer { cursor: pointer; }
+.text-right { text-align: right; }
+
+/* ---------- Interactive cursor ---------- */
+/* Native */
+button:not(:disabled),
+select:not(:disabled),
+input[type="checkbox"]:not(:disabled),
+input[type="radio"]:not(:disabled),
+input[type="submit"]:not(:disabled),
+input[type="button"]:not(:disabled),
+input[type="reset"]:not(:disabled),
+label:has(> input[type="checkbox"]:not(:disabled)),
+label:has(> input[type="radio"]:not(:disabled)) {
+  cursor: pointer;
+}
+button:disabled,
+select:disabled,
+input:disabled {
+  cursor: not-allowed;
+}
+
+/* ---------- Theme toggle (pill-style sliding, matches CEO panel) ---------- */
+.theme-toggle {
+  position: relative;
+  display: inline-block;
+  width: 56px;
+  height: 28px;
+  padding: 0;
+  border-radius: 9999px;
+  border: 1px solid #e2e8f0;
+  background: #f1f5f9;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.theme-toggle:hover { background: rgba(226, 232, 240, 0.7); }
+.theme-toggle:focus-visible { outline: 2px solid var(--accent-9); outline-offset: 1px; }
+html.dark .theme-toggle { border-color: #334155; background: #1e293b; }
+html.dark .theme-toggle:hover { background: #334155; }
+
+.theme-toggle__sun,
+.theme-toggle__moon {
+  position: absolute;
+  top: 0; bottom: 0;
+  display: flex;
+  align-items: center;
+  font-size: 10px;
+  line-height: 1;
+  pointer-events: none;
+}
+.theme-toggle__sun { left: 6px; color: #f59e0b; }
+.theme-toggle__moon { right: 6px; color: #7dd3fc; opacity: 0.3; }
+html.dark .theme-toggle__sun { opacity: 0.3; }
+html.dark .theme-toggle__moon { opacity: 1; }
+
+.theme-toggle__knob {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: #ffffff;
+  font-size: 12px;
+  line-height: 1;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.10), 0 1px 2px rgba(0,0,0,0.06);
+  transition: transform 0.2s ease-out;
+  pointer-events: none;
+}
+html.dark .theme-toggle__knob { background: #020617; transform: translateX(28px); }
+
+/* ---------- Language Select items (UZ / RU with flags) ---------- */
+.lang-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.lang-flag {
+  display: block;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08);
+  flex-shrink: 0;
+}
+
+/* Radix Themes */
+.rt-Button:not(:disabled),
+.rt-IconButton:not(:disabled),
+.rt-SelectTrigger:not(:disabled),
+.rt-CheckboxRoot:not(:disabled),
+.rt-CheckboxButton:not(:disabled),
+.rt-RadioRoot:not(:disabled),
+.rt-RadioGroupItem:not(:disabled),
+.rt-SwitchRoot:not(:disabled),
+.rt-TabsTrigger:not(:disabled) {
+  cursor: pointer;
+}
+
+/* ---------- Filter rows ---------- */
+.azs-filter-row { padding: 6px 2px; row-gap: 12px; column-gap: 16px; }
+.azs-filter-row > .rt-Box:not([style]) {
+  display: inline-flex; flex-direction: row; align-items: center; gap: 8px;
+}
+.azs-filter-row > .rt-Box:not([style]) > .rt-Text {
+  line-height: 1; white-space: nowrap; color: var(--gray-11); margin-bottom: 0;
+}
+/* Uniform premium label treatment for every filter control (uppercase, muted). */
+.azs-filter-row > .rt-Box > .rt-Text:first-child {
+  font-size: 11px; text-transform: uppercase; letter-spacing: .5px;
+  font-weight: 600; color: var(--gray-10);
+}
+
+/* ---------- Date range filter (presets + calendar popover, CEO-panel style) ---------- */
+.azs-daterange { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.azs-daterange__presets {
+  display: inline-flex; gap: 2px; padding: 3px;
+  border-radius: 10px; background: var(--gray-3); border: 1px solid var(--gray-4);
+}
+.azs-daterange__preset {
+  border: 0; background: transparent; cursor: pointer;
+  padding: 5px 12px; border-radius: 7px; font-size: 12.5px; font-weight: 600;
+  color: var(--gray-11); transition: background-color .12s ease, color .12s ease;
+}
+.azs-daterange__preset:hover { color: var(--gray-12); background: var(--gray-4); }
+.azs-daterange__preset.is-active {
+  color: #fff; background: var(--accent-9); box-shadow: var(--azs-shadow-sm);
+}
+
+/* Calendar trigger button */
+.azs-cal-trigger {
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 36px; padding: 0 11px; border-radius: 10px;
+  border: 1px solid var(--gray-6); background: var(--color-surface);
+  color: var(--gray-12); font-size: 13px; font-family: inherit; cursor: pointer;
+  transition: border-color .12s ease, box-shadow .12s ease, background-color .12s ease;
+}
+.azs-cal-trigger:hover { background: var(--gray-2); }
+.azs-cal-trigger:focus-visible {
+  outline: none; border-color: var(--accent-8); box-shadow: 0 0 0 3px var(--accent-a4);
+}
+.azs-cal-trigger .cal-ico { display: inline-flex; color: var(--gray-10); }
+.azs-cal-label { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.azs-cal-trigger .cal-chevron { display: inline-flex; color: var(--gray-9); transition: transform .15s ease; }
+.azs-cal-trigger[data-open] .cal-chevron { transform: rotate(180deg); }
+
+/* Calendar popover panel */
+.azs-cal-panel { padding: 12px !important; width: 286px; border-radius: 12px !important; box-shadow: var(--azs-shadow-md) !important; }
+.azs-cal-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.azs-cal-nav-group { display: inline-flex; gap: 2px; }
+.azs-cal-navbtn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px;
+  background: transparent; color: var(--gray-11); cursor: pointer;
+  transition: background-color .12s ease, color .12s ease;
+}
+.azs-cal-navbtn:hover { background: var(--gray-3); color: var(--gray-12); }
+.azs-cal-title { font-size: 13px; font-weight: 600; text-transform: capitalize; }
+.azs-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.azs-cal-wdrow { margin-bottom: 2px; }
+.azs-cal-wd {
+  text-align: center; font-size: 10px; font-weight: 600; text-transform: uppercase;
+  color: var(--gray-9); padding: 4px 0;
+}
+.azs-cal-day {
+  height: 32px; border: 0; background: transparent; border-radius: 7px;
+  font-size: 12px; font-variant-numeric: tabular-nums; color: var(--gray-12);
+  cursor: pointer; transition: background-color .1s ease, color .1s ease;
+}
+.azs-cal-day:hover { background: var(--gray-3); }
+.azs-cal-day.is-out { color: var(--gray-8); }
+.azs-cal-day.is-within { background: var(--accent-3); color: var(--accent-11); }
+.azs-cal-day.is-endpoint { background: var(--accent-9); color: #fff; font-weight: 600; }
+.azs-cal-day.is-today { box-shadow: inset 0 0 0 1px var(--accent-8); }
+/* Before the owner's history floor (station policy) — not pickable. */
+.azs-cal-day:disabled { color: var(--gray-7); cursor: not-allowed; text-decoration: line-through; }
+.azs-cal-day:disabled:hover { background: transparent; }
+.azs-daterange__hint { flex-basis: 100%; font-size: 11.5px; color: var(--gray-10); }
+.azs-cal-hint { margin-top: 8px; text-align: center; font-size: 11px; color: var(--gray-9); }
+.azs-cal-times { display: flex; gap: 8px; margin-top: 10px; }
+.azs-cal-times label { flex: 1; display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--gray-10); }
+.azs-cal-time { display: flex; align-items: center; gap: 3px; }
+.azs-cal-time select {
+  flex: 1; min-width: 0; padding: 4px 4px; font-size: 13px; font-family: inherit;
+  font-variant-numeric: tabular-nums; text-align: center; cursor: pointer;
+  border: 1px solid var(--gray-6); border-radius: 6px;
+  background: var(--color-panel-solid); color: var(--gray-12);
+}
+.azs-cal-time select:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 0; }
+.azs-cal-time-sep { color: var(--gray-9); font-size: 13px; font-weight: 600; }
+
+/* ---------- SearchSelect (premium searchable combobox, CEO-panel style) ---------- */
+.azs-ss-trigger {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;
+  height: 36px; min-width: 11rem; padding: 0 10px 0 12px;
+  border: 1px solid var(--gray-6); border-radius: var(--azs-radius-sm);
+  background: var(--color-surface); color: var(--gray-12);
+  font-size: 14px; font-family: inherit; cursor: pointer;
+  transition: border-color .12s ease, box-shadow .12s ease, background-color .12s ease;
+}
+.azs-ss-trigger:hover { background: var(--gray-2); }
+.azs-ss-trigger:focus-visible {
+  outline: none; border-color: var(--accent-8); box-shadow: 0 0 0 3px var(--accent-a4);
+}
+.azs-ss-trigger[data-disabled] { background: var(--gray-2); cursor: not-allowed; opacity: .6; }
+.azs-ss-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.azs-ss-value.is-placeholder { color: var(--gray-9); }
+.azs-ss-icons { display: inline-flex; align-items: center; gap: 3px; color: var(--gray-9); flex-shrink: 0; }
+.azs-ss-icons svg { display: block; }
+.azs-ss-clear {
+  display: inline-flex; padding: 2px; border-radius: 5px; cursor: pointer;
+  transition: background-color .12s ease, color .12s ease;
+}
+.azs-ss-clear:hover { background: var(--gray-4); color: var(--gray-12); }
+.azs-ss-chevron { display: inline-flex; transition: transform .15s ease; }
+.azs-ss-chevron.is-open { transform: rotate(180deg); }
+
+.azs-ss-panel { border-radius: 12px !important; box-shadow: var(--azs-shadow-md) !important; overflow: hidden; }
+.azs-ss-search {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 11px; border-bottom: 1px solid var(--gray-4); color: var(--gray-9);
+}
+.azs-ss-search svg { display: block; flex-shrink: 0; }
+.azs-ss-input {
+  width: 100%; border: 0; background: transparent; outline: none;
+  font-size: 14px; font-family: inherit; color: var(--gray-12);
+}
+.azs-ss-input::placeholder { color: var(--gray-9); }
+.azs-ss-list { max-height: 240px; overflow-y: auto; padding: 5px; }
+.azs-ss-empty { padding: 12px 10px; text-align: center; color: var(--gray-10); font-size: 13px; }
+.azs-ss-option {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; text-align: left; border: 0; background: transparent; cursor: pointer;
+  padding: 7px 10px; border-radius: 7px; font-size: 14px; color: var(--gray-12);
+  font-family: inherit; transition: background-color .1s ease, color .1s ease;
+}
+.azs-ss-option.is-active { background: var(--gray-3); }
+.azs-ss-option.is-selected { background: var(--accent-3); color: var(--accent-11); font-weight: 500; }
+.azs-ss-option.is-selected.is-active { background: var(--accent-4); }
+.azs-ss-option-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.azs-ss-option svg { flex-shrink: 0; color: var(--accent-11); }
+
+/* ---------- Settings fields ---------- */
+/* Grid so label + control ALWAYS share one row (label left, control right) and
+   the hint sits on its own row below — the control can never wrap *between* the
+   label and its hint, even when the card is narrow. */
+.azs-settings-fields > .rt-Box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px; row-gap: 4px;
+}
+.azs-settings-fields > .rt-Box > .rt-Text:first-child {
+  grid-column: 1; color: var(--gray-11);
+}
+.azs-settings-fields > .rt-Box > .rt-TextFieldRoot,
+.azs-settings-fields > .rt-Box > .rt-SelectTrigger {
+  grid-column: 2; justify-self: end;
+  width: 200px; max-width: 100%; min-width: 120px;
+}
+/* Helper / hint text — its own full-width row under the label. */
+.azs-settings-fields > .rt-Box > .rt-Text:not(:first-child) {
+  grid-column: 1 / -1; line-height: 1.3;
+}
+
+/* ---------- Premium form dialog (user create/edit) ---------- */
+.azs-form-head { display: flex; align-items: center; gap: 13px; }
+.azs-form-avatar {
+  width: 46px; height: 46px; border-radius: 13px; flex-shrink: 0;
+  display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 17px;
+  background: linear-gradient(135deg, var(--accent-9), var(--accent-11));
+  box-shadow: var(--azs-shadow-md), inset 0 1px 0 rgba(255, 255, 255, .18);
+  text-transform: uppercase; letter-spacing: .02em;
+}
+/* ---------- Fill dialog: liter / summa rows + quick-fill presets ---------- */
+.azs-fill-panel {
+  display: flex; flex-direction: column; gap: 14px;
+  border-radius: var(--azs-radius);
+  border: 1px solid var(--gray-a5);
+  background: linear-gradient(160deg, var(--gray-2), var(--color-panel-solid));
+  padding: 16px 18px;
+}
+html.dark .azs-fill-panel { background: linear-gradient(160deg, var(--gray-3), var(--gray-1)); }
+/* Row never wraps: [label + input] stays fixed on the left, the preset buttons
+   take the remaining width and wrap AMONG THEMSELVES on the right — so they can
+   never drop underneath the input box. The `gap` is the single source of the
+   space between the input box and the preset buttons, so the Litr and Summa
+   rows are guaranteed identical. */
+.azs-fill-row { display: flex; align-items: center; gap: 22px; flex-wrap: nowrap; }
+/* Label sits inline to the LEFT of the input; both Litr/Summa share the same
+   label width so their inputs line up vertically. */
+.azs-fill-row__input { display: flex; flex-direction: row; align-items: center; gap: 10px; flex: 0 0 auto; }
+.azs-fill-row__input > .azs-form-label { flex: 0 0 54px; }
+.azs-fill-row__input .rt-TextFieldRoot, .azs-fill-row__input .rt-SelectTrigger { width: 150px; flex: 0 0 150px; min-width: 0; }
+/* «+0.01 L» hint over the litres input (FillingOrderModal sumRoundUp): one step larger
+   than Radix's default tooltip (12px → 14px, roomier padding) — read from arm's length. */
+.rt-TooltipContent.azs-roundup-tip { padding: var(--space-2) var(--space-3); }
+.rt-TooltipContent.azs-roundup-tip .rt-TooltipText { font-size: var(--font-size-2); line-height: var(--line-height-2); }
+/* Settings: row of 5 quick-fill preset inputs. */
+.azs-fast-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.azs-fast-grid .rt-TextFieldRoot { width: 100%; }
+/* Presets stay on ONE row beside the input (never wrap to a 2nd line). */
+.azs-fast-btns { display: flex; gap: 8px; flex-wrap: nowrap; align-items: center; flex: 0 1 auto; }
+/* Quick-select (litr/summa) buttons only — a touch larger than the shared base
+   for easier tapping; scoped so payment-tender / popover buttons stay unchanged. */
+.azs-fast-btns .azs-fast-btn { flex: 0 0 auto; font-size: 14px; padding: 11px 15px; }
+.azs-fast-btns.is-disabled { opacity: 0.3; pointer-events: none; }
+.azs-fast-btn {
+  appearance: none; cursor: pointer;
+  border: 1px solid var(--gray-a6);
+  background: var(--color-panel-solid);
+  color: var(--gray-12);
+  font-size: 13px; font-weight: 600; line-height: 1;
+  padding: 9px 13px; border-radius: 9px;
+  transition: border-color .12s, background .12s, transform .08s, box-shadow .12s;
+}
+.azs-fast-btn:hover { border-color: var(--accent-7); background: var(--accent-2); }
+.azs-fast-btn:active { transform: translateY(1px); }
+.azs-fast-btn.is-active {
+  border-color: var(--accent-9); background: var(--accent-9); color: var(--accent-contrast);
+  box-shadow: 0 1px 6px var(--accent-a6);
+}
+.azs-fill-hint { min-height: 20px; }
+
+/* "To'liq quyish" (full fill) — label + premium iOS-style switch. */
+.azs-fullfill {
+  display: inline-flex; align-items: center; gap: 12px;
+  cursor: pointer; user-select: none; align-self: flex-start;
+  margin-bottom: 8px;
+}
+.azs-fullfill__label { font-size: 13.5px; font-weight: 600; color: var(--gray-12); }
+.azs-switch {
+  appearance: none; cursor: pointer; position: relative; flex: 0 0 auto;
+  width: 46px; height: 27px; padding: 0; border: none; border-radius: 999px;
+  background: var(--gray-a6);
+  transition: background .22s ease; box-shadow: inset 0 0 0 1px var(--gray-a3);
+}
+.azs-switch.is-on { background: var(--accent-9); box-shadow: inset 0 0 0 1px var(--accent-a3); }
+.azs-switch__knob {
+  position: absolute; top: 3px; left: 3px; width: 21px; height: 21px;
+  border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .15), 0 2px 5px rgba(0, 0, 0, .25);
+  transition: transform .22s cubic-bezier(.3, 1.4, .5, 1);
+}
+.azs-switch.is-on .azs-switch__knob { transform: translateX(19px); }
+.azs-switch:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
+
+/* Payment: one row — [label] [tender pills / split editor] [split toggle ⟶ far
+   right]. The label lines up with the Litr/Summa labels above it. */
+.azs-pay { display: flex; align-items: flex-start; gap: 10px; }
+.azs-pay__body { flex: 1 1 auto; min-width: 0; }
+.azs-pay__split-toggle {
+  flex: 0 0 auto;
+  appearance: none; cursor: pointer; background: none; white-space: nowrap;
+  border: 1px solid var(--gray-a6); border-radius: 8px;
+  font-size: 12px; font-weight: 600; color: var(--gray-11);
+  padding: 7px 11px; transition: border-color .12s, color .12s, background .12s;
+}
+.azs-pay__split-toggle:hover { border-color: var(--accent-7); color: var(--accent-11); }
+.azs-pay__split-toggle.is-active { border-color: var(--accent-9); background: var(--accent-3); color: var(--accent-11); }
+.azs-pay__split-toggle.is-disabled,
+.azs-pay__split-toggle:disabled { opacity: .45; cursor: not-allowed; }
+.azs-pay__split-toggle.is-disabled:hover,
+.azs-pay__split-toggle:disabled:hover { border-color: var(--gray-a6); color: var(--gray-11); }
+.azs-pay__tenders { display: flex; gap: 8px; flex-wrap: wrap; }
+.azs-pay__split { display: flex; flex-direction: column; gap: 8px; }
+.azs-pay__split-row { display: flex; align-items: center; gap: 10px; }
+.azs-pay__split-row .rt-SelectTrigger { flex: 0 0 130px; min-width: 130px; }
+.azs-pay__split-row .rt-TextFieldRoot { flex: 1 1 auto; }
+.azs-pay__remainder {
+  flex: 1 1 auto; text-align: right; font-weight: 700; font-size: 15px;
+  color: var(--gray-12); font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Sales payment popover — premium tender picker ----------
+   Mirrors the fill-dialog payment block but laid out as a column inside the
+   Radix Popover. Reuses .azs-fast-btn / .azs-pay__split* for visual parity. */
+.azs-pay-pop { display: flex; flex-direction: column; gap: 13px; }
+.azs-pay-pop__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.azs-pay-pop__title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.azs-pay-pop__label {
+  font-size: 11px; font-weight: 600; letter-spacing: .05em;
+  text-transform: uppercase; color: var(--gray-10);
+}
+.azs-pay-pop__total {
+  font-size: 19px; font-weight: 700; line-height: 1.05;
+  color: var(--gray-12); font-variant-numeric: tabular-nums;
+}
+.azs-pay-pop .azs-pay__split-toggle { margin-left: 0; }
+.azs-pay-pop__confirm { width: 100%; margin-top: 2px; }
+
+.azs-form-fields { display: flex; flex-direction: column; gap: 15px; }
+.azs-form-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.azs-form-label {
+  font-size: 12.5px; font-weight: 600; color: var(--gray-11); letter-spacing: .01em;
+}
+/* Make every control fill its field — fixes inconsistent widths (e.g. status). */
+.azs-form-field .rt-TextFieldRoot,
+.azs-form-field .rt-SelectTrigger { width: 100%; }
+/* SearchSelect trigger carries a min-width for standalone use — drop it inside a
+   form field so it tracks the field (and never overflows a narrow grid cell). */
+.azs-form-field .azs-ss-trigger { width: 100%; min-width: 0; }
+.azs-form-hint { font-size: 11.5px; color: var(--gray-10); line-height: 1.35; }
+.azs-form-section {
+  border: 1px solid var(--gray-4); border-radius: 12px; padding: 14px 14px 16px;
+  background: var(--gray-2);
+}
+.azs-form-section-title {
+  display: flex; align-items: center; gap: 7px;
+  font-size: 13px; font-weight: 600; color: var(--gray-12); margin-bottom: 11px;
+}
+.azs-form-foot {
+  display: flex; justify-content: flex-end; gap: 8px;
+  margin-top: 20px; padding-top: 15px; border-top: 1px solid var(--gray-4);
+}
+/* Premium Telegram QR card — brand-blue gradient ring + glow around a white card */
+.azs-qrcard {
+  display: inline-block; line-height: 0; padding: 3px; border-radius: 22px;
+  background: linear-gradient(135deg, #2AABEE 0%, #229ED9 52%, #1c8ec2 100%);
+  box-shadow: 0 14px 34px -12px rgba(34, 158, 217, .6), var(--azs-shadow-md);
+}
+.azs-qrcard-inner {
+  background: #fff; border-radius: 19px; padding: 16px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .5);
+}
+/* "Open in Telegram" pill link under the QR */
+.azs-tg-link {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 7px 15px; border-radius: 999px;
+  font-size: 13px; font-weight: 600; text-decoration: none; color: #fff;
+  background: linear-gradient(135deg, #2AABEE, #229ED9);
+  box-shadow: 0 6px 16px -6px rgba(34, 158, 217, .7);
+  transition: transform .12s ease, box-shadow .14s ease, filter .12s ease;
+}
+.azs-tg-link:hover { transform: translateY(-1px); filter: brightness(1.05); box-shadow: 0 9px 20px -7px rgba(34, 158, 217, .75); }
+.azs-tg-link:active { transform: translateY(0); }
+
+/* "Ulash" (connect) button in the user-detail 2FA section */
+.azs-tg-connect-btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 9px 18px; border: 0; border-radius: 10px; cursor: pointer;
+  font-size: 14px; font-weight: 600; color: #fff; font-family: inherit;
+  background: linear-gradient(135deg, #2AABEE, #229ED9);
+  box-shadow: 0 8px 18px -8px rgba(34, 158, 217, .7);
+  transition: transform .12s ease, box-shadow .14s ease, filter .12s ease;
+}
+.azs-tg-connect-btn:hover { transform: translateY(-1px); filter: brightness(1.05); box-shadow: 0 11px 22px -8px rgba(34, 158, 217, .8); }
+.azs-tg-connect-btn:active { transform: translateY(0); }
+
+/* QR connect modal */
+.azs-qr-modal-head { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-bottom: 2px; }
+.azs-qr-waiting {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: 12.5px; font-weight: 500; color: var(--gray-11);
+}
+.azs-pulse-dot {
+  width: 9px; height: 9px; border-radius: 50%; background: #229ED9;
+  box-shadow: 0 0 0 0 rgba(34, 158, 217, .5); animation: azs-tg-pulse 1.5s ease-out infinite;
+}
+@keyframes azs-tg-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(34, 158, 217, .5); }
+  70% { box-shadow: 0 0 0 9px rgba(34, 158, 217, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(34, 158, 217, 0); }
+}
+/* Telegram "linked" pill in the users table */
+.azs-tg-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  background: var(--green-3); color: var(--green-11);
+}
+.azs-tg-pill.is-off { background: var(--gray-3); color: var(--gray-9); font-weight: 500; }
+
+/* ---------- Shift detail / close modal (premium) ---------- */
+/* Status pill (open/closed) */
+.azs-shift-status {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
+  padding: 4px 11px 4px 9px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; text-transform: capitalize;
+}
+.azs-shift-status .dot { width: 7px; height: 7px; border-radius: 50%; }
+.azs-shift-status.is-open { background: var(--green-3); color: var(--green-11); }
+.azs-shift-status.is-open .dot { background: var(--green-9); }
+.azs-shift-status.is-closed { background: var(--gray-3); color: var(--gray-11); }
+.azs-shift-status.is-closed .dot { background: var(--gray-8); }
+
+/* Compact KPI tile */
+.azs-stat {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 10px 13px 11px; border-radius: 11px;
+  background: var(--gray-2); border: 1px solid var(--gray-4);
+}
+.azs-stat-label {
+  font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;
+  color: var(--gray-10);
+}
+.azs-stat-value {
+  font-size: 18px; font-weight: 700; line-height: 1.2; color: var(--gray-12);
+  font-variant-numeric: tabular-nums;
+}
+.azs-stat-sub { font-size: 11px; color: var(--gray-10); }
+
+/* Labeled open/close date rows in the shift-modal header */
+.azs-shift-meta {
+  display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+  font-size: 12px; color: var(--gray-11); line-height: 1.4;
+}
+.azs-shift-meta > svg { color: var(--gray-9); flex-shrink: 0; }
+.azs-shift-meta .lbl { color: var(--gray-10); font-weight: 600; }
+.azs-shift-meta .val { color: var(--gray-12); font-weight: 600; font-variant-numeric: tabular-nums; }
+.azs-shift-meta .who { color: var(--gray-10); }
+
+/* Premium KPI tiles (shift modal summary) — six metrics, one accent each */
+.azs-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+@media (max-width: 560px) {
+  .azs-kpi-grid { grid-template-columns: repeat(2, 1fr); }
+}
+.azs-kpi {
+  --k: var(--gray-11); --kb: var(--gray-a3);
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px 13px 13px;
+  border-radius: 12px;
+  background: var(--gray-2);
+  border: 1px solid var(--gray-4);
+  cursor: help;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.azs-kpi:hover { border-color: var(--gray-6); background: var(--gray-3); }
+.azs-kpi.k-blue   { --k: var(--blue-11);   --kb: var(--blue-a3); }
+.azs-kpi.k-green  { --k: var(--green-11);  --kb: var(--green-a3); }
+.azs-kpi.k-violet { --k: var(--violet-11); --kb: var(--violet-a3); }
+.azs-kpi.k-red    { --k: var(--red-11);    --kb: var(--red-a3); }
+.azs-kpi.k-cyan   { --k: var(--cyan-11);   --kb: var(--cyan-a3); }
+.azs-kpi.k-orange { --k: var(--orange-11); --kb: var(--orange-a3); }
+.azs-kpi-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.azs-kpi-ico {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: 8px; flex-shrink: 0;
+  background: var(--kb); color: var(--k);
+}
+.azs-kpi-label {
+  font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em;
+  color: var(--gray-10); line-height: 1.25;
+}
+.azs-kpi-value {
+  font-size: 22px; font-weight: 700; line-height: 1.1; color: var(--gray-12);
+  font-variant-numeric: tabular-nums; letter-spacing: -0.01em;
+  word-break: break-word;
+}
+.azs-kpi-value .u {
+  font-size: 12px; font-weight: 600; color: var(--gray-9); margin-left: 3px; letter-spacing: 0;
+}
+.azs-kpi-sub { font-size: 11px; color: var(--gray-10); font-variant-numeric: tabular-nums; }
+
+/* Collapsible panel (902 counters) */
+.azs-collapse { border: 1px solid var(--gray-4); border-radius: 12px; overflow: hidden; }
+.azs-collapse-head {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 11px 14px; background: var(--gray-2); border: 0; cursor: pointer;
+  font-family: inherit; font-size: 13px; font-weight: 600; color: var(--gray-12);
+  transition: background 0.12s ease;
+}
+.azs-collapse-head:hover { background: var(--gray-3); }
+.azs-collapse-meta { display: inline-flex; align-items: center; gap: 10px; }
+.azs-collapse-badge {
+  font-size: 11px; font-weight: 600; color: var(--gray-11);
+  background: var(--gray-4); padding: 2px 9px; border-radius: 999px; white-space: nowrap;
+}
+.azs-collapse-chev { color: var(--gray-10); transition: transform 0.2s ease; flex-shrink: 0; }
+.azs-collapse-chev.open { transform: rotate(180deg); }
+/* Smooth height reveal — grid 0fr→1fr animates to content height (no fixed max). */
+.azs-collapse-wrap { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.26s ease; }
+.azs-collapse-wrap.open { grid-template-rows: 1fr; }
+.azs-collapse-inner { overflow: hidden; min-height: 0; }
+.azs-collapse-body { padding: 6px 14px 12px; }
+
+/* ── Premium callout / alert banner ─────────────────────────────────────────
+   One shared primitive for every "heads-up" strip (no-shift warning, upcoming
+   contracts, 2FA nudge, info notes). Soft tinted bg + a slim left accent bar +
+   an icon chip — replaces the old ad-hoc inline-styled tinted Cards. */
+.azs-alert {
+  position: relative; overflow: hidden;
+  display: flex; align-items: flex-start; gap: 11px;
+  padding: 12px 14px 12px 16px; border-radius: var(--azs-radius);
+  border: 1px solid var(--gray-5); background: var(--color-panel-solid);
+  box-shadow: var(--azs-shadow-sm);
+}
+.azs-alert::before {
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+  background: var(--gray-7);
+}
+.azs-alert__icon {
+  flex-shrink: 0; width: 30px; height: 30px; border-radius: 9px;
+  display: grid; place-items: center; background: var(--gray-3); color: var(--gray-11);
+}
+.azs-alert__icon svg { display: block; }
+.azs-alert__body { min-width: 0; flex: 1; }
+.azs-alert__title { font-size: 13.5px; font-weight: 600; color: var(--gray-12); line-height: 1.3; }
+.azs-alert__text { font-size: 12.5px; color: var(--gray-11); line-height: 1.45; margin-top: 2px; }
+.azs-alert--info    { border-color: var(--blue-6);  background: var(--blue-2);  }
+.azs-alert--info::before { background: var(--blue-9); }
+.azs-alert--info    .azs-alert__icon { background: var(--blue-4);  color: var(--blue-11); }
+.azs-alert--warn    { border-color: var(--amber-6); background: var(--amber-2); }
+.azs-alert--warn::before { background: var(--amber-9); }
+.azs-alert--warn    .azs-alert__icon { background: var(--amber-4); color: var(--amber-11); }
+.azs-alert--danger  { border-color: var(--red-6);   background: var(--red-2);   }
+.azs-alert--danger::before { background: var(--red-9); }
+.azs-alert--danger  .azs-alert__icon { background: var(--red-4);   color: var(--red-11); }
+.azs-alert--success { border-color: var(--green-6); background: var(--green-2); }
+.azs-alert--success::before { background: var(--green-9); }
+.azs-alert--success .azs-alert__icon { background: var(--green-4); color: var(--green-11); }
+
+/* ── Dialog header avatar — domain accent variants ───────────────────────────
+   The base .azs-form-avatar is indigo (accent). These let each dialog carry a
+   tasteful domain tint (vehicles=blue, payments=green, expenses=amber, …) so
+   every modal header reads as premium yet distinct. */
+.azs-form-avatar svg { display: block; }
+.azs-form-avatar.is-blue   { background: linear-gradient(135deg, var(--blue-9), var(--blue-11)); }
+.azs-form-avatar.is-green  { background: linear-gradient(135deg, var(--green-9), var(--green-11)); }
+.azs-form-avatar.is-amber  { background: linear-gradient(135deg, var(--amber-9), var(--orange-10)); }
+.azs-form-avatar.is-red    { background: linear-gradient(135deg, var(--red-9), var(--red-11)); }
+.azs-form-avatar.is-violet { background: linear-gradient(135deg, var(--violet-9), var(--violet-11)); }
+.azs-form-avatar.is-cyan   { background: linear-gradient(135deg, var(--cyan-9), var(--cyan-11)); }
+
+/* ── Confirm / alert dialog header (icon chip + title) ─────────────────────── */
+.azs-confirm-head { display: flex; align-items: flex-start; gap: 13px; }
+.azs-confirm-icon {
+  flex-shrink: 0; width: 42px; height: 42px; border-radius: 12px;
+  display: grid; place-items: center; background: var(--accent-3); color: var(--accent-11);
+}
+.azs-confirm-icon svg { display: block; }
+.azs-confirm-icon.is-danger { background: var(--red-3); color: var(--red-11); }
+.azs-confirm-body { min-width: 0; flex: 1; padding-top: 1px; }
+
+/* ── Device-journal event row (column device center) ───────────────────────── */
+.azs-event {
+  padding: 8px 11px; border-radius: 9px;
+  background: var(--gray-2); border: 1px solid var(--gray-4);
+  border-left: 3px solid var(--gray-7);
+}
+.azs-event__time { font-size: 11px; color: var(--gray-10); font-variant-numeric: tabular-nums; }
+.azs-event--ok   { border-left-color: var(--green-8); }
+.azs-event--err  { border-left-color: var(--red-8); }
+.azs-event--warn { border-left-color: var(--amber-8); }
+
+/* ── 902 lifetime-counter chip (filling modal title) ─────────────────────────
+   Segmented key|value pill: the "902" reads as a tinted tag, the litre figure
+   as the bold reading — two visually distinct halves. */
+.azs-counter902 {
+  display: inline-flex; align-items: stretch; margin-left: auto;
+  border-radius: 999px; overflow: hidden; line-height: 1;
+  border: 1px solid var(--gray-6); background: var(--color-panel-solid);
+  box-shadow: var(--azs-shadow-sm); font-variant-numeric: tabular-nums;
+}
+.azs-counter902__key {
+  display: inline-flex; align-items: center;
+  padding: 5px 9px; font-size: 10px; font-weight: 700; letter-spacing: .06em;
+  color: var(--accent-11); background: var(--accent-3);
+}
+.azs-counter902__val {
+  display: inline-flex; align-items: baseline; gap: 3px;
+  padding: 5px 11px; font-size: 13.5px; font-weight: 700; color: var(--gray-12);
+}
+.azs-counter902__unit { font-size: 10px; font-weight: 600; color: var(--gray-10); }
+
+/* ── Receipt (kassa cheki) ──────────────────────────────────────────────── */
+.rcpt {
+  background: #fff;
+  color: #111;
+  font-family: "SF Mono", "Cascadia Code", "Consolas", ui-monospace, monospace;
+  padding: 18px 20px 16px;
+  border-radius: 10px;
+  border: 1px solid #e6e6e6;
+  max-width: 320px;
+  margin: 0 auto;
+}
+.rcpt-head { text-align: center; }
+.rcpt-company {
+  font-size: 18px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase;
+}
+.rcpt-sub { font-size: 11px; color: #777; margin-top: 2px; }
+.rcpt-kind {
+  text-align: center; font-size: 12px; font-weight: 700; letter-spacing: 3px;
+  text-transform: uppercase; color: #333;
+}
+.rcpt-divider {
+  border-top: 1px dashed #bbb; margin: 10px 0;
+}
+.rcpt-divider-solid { border-top: 2px solid #111; margin: 10px 0; }
+.rcpt-info {
+  font-size: 13px; line-height: 1.6; color: #333; overflow-wrap: break-word;
+}
+.rcpt-info-label { color: #888; }
+.rcpt-info-value { color: #111; font-weight: 600; }
+.rcpt-row {
+  display: flex; justify-content: space-between; gap: 10px;
+  font-size: 13px; line-height: 1.9;
+}
+.rcpt-row-label { color: #777; }
+.rcpt-row-value { font-weight: 600; text-align: right; white-space: nowrap; }
+.rcpt-total {
+  text-align: center; margin: 12px 0; padding: 10px 12px; border-radius: 8px;
+  background: #111; color: #fff;
+}
+.rcpt-total-label { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; opacity: 0.7; }
+.rcpt-total-amount { font-size: 24px; font-weight: 800; line-height: 1.15; margin-top: 2px; white-space: nowrap; }
+.rcpt-total-cur { font-size: 11px; font-weight: 700; letter-spacing: 2px; opacity: 0.8; margin-top: 1px; }
+.rcpt-foot { text-align: center; margin-top: 6px; }
+.rcpt-thanks { font-size: 12px; color: #444; }
+.rcpt-id { font-size: 10px; color: #aaa; margin-top: 4px; letter-spacing: 1px; }
+
+/* Print fallback (browser Ctrl+P). The Print button uses an isolated iframe
+   (see Receipt.tsx) which is more reliable on thermal printers; these rules
+   just keep Ctrl+P sane too. */
+@media print {
+  @page { size: 48mm auto; margin: 0; }
+  body * { visibility: hidden !important; }
+  #receipt-print, #receipt-print * { visibility: visible !important; }
+  #receipt-print {
+    position: fixed; left: 0; top: 0;
+    width: 48mm; max-width: 48mm; margin: 0; border: none; border-radius: 0;
+    box-shadow: none; padding: 4mm 4mm 6mm 6mm; /* both sides clear clears dead-zone */
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  /* Total prints via rules (not a solid fill) so it shows without "background
+     graphics" enabled. */
+  .rcpt-total {
+    background: #fff !important; color: #000 !important;
+    border-top: 2px solid #000; border-bottom: 2px solid #000;
+  }
+  .receipt-actions { display: none !important; }
+}
+
+/* Dialogs open/close instantly — the Radix Themes scale+fade animation looked
+   heavy and stuttered while the content resized as data loaded in. The real
+   animated classes are the *Base* ones (.rt-BaseDialog*), plus the overlay's
+   ::before which carries the backdrop fade. */
+.rt-BaseDialogOverlay,
+.rt-BaseDialogOverlay::before,
+.rt-BaseDialogContent {
+  animation: none !important;
+}
+
+/* Same for every popper-based surface (Popover, Select, DropdownMenu, HoverCard).
+   The scale+fade open animation stuttered on the kiosk monoblock — most visibly
+   on the client SearchSelect dropdown. Open/close instantly instead. */
+.rt-PopperContent {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* ── Premium primary (solid) buttons ────────────────────────────────────────
+   Subtle gradient + soft shadow + hover lift on every Radix solid Button. The
+   gradient uses the button's own accent vars (Radix remaps --accent-* per the
+   `color` prop), so indigo "Save", green "Open shift", red "Close shift" etc.
+   all get the treatment automatically. Soft/outline/ghost variants untouched. */
+.rt-Button.rt-variant-solid:not(:disabled) {
+  background-image: linear-gradient(180deg, var(--accent-9), var(--accent-10));
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .14), inset 0 1px 0 rgba(255, 255, 255, .14);
+  transition: transform .12s ease, box-shadow .15s ease, filter .12s ease;
+}
+.rt-Button.rt-variant-solid:not(:disabled):hover {
+  filter: brightness(1.05) saturate(1.03);
+  box-shadow: var(--azs-shadow-md), inset 0 1px 0 rgba(255, 255, 255, .16);
+  transform: translateY(-1px);
+}
+.rt-Button.rt-variant-solid:not(:disabled):active { transform: translateY(0); filter: brightness(.98); }
+/* Inline SVG action glyphs sit optically centred with the label. */
+.rt-Button svg { flex-shrink: 0; }
+
+/* Premium export button (statistics) — gradient accent, soft glow, hover lift. */
+.azs-export-btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 38px; padding: 0 18px;
+  border: 1px solid var(--accent-a5); border-radius: 10px;
+  font-size: 14px; font-weight: 600; font-family: inherit; line-height: 1;
+  letter-spacing: .01em; white-space: nowrap;
+  color: #fff; cursor: pointer;
+  background-image: linear-gradient(135deg, var(--accent-9) 0%, var(--accent-10) 100%);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .14), 0 6px 18px -8px var(--accent-a8);
+  transition: transform .12s ease, box-shadow .16s ease, filter .12s ease;
+}
+.azs-export-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, .16), 0 10px 26px -8px var(--accent-a8);
+  filter: brightness(1.06) saturate(1.05);
+}
+.azs-export-btn:active:not(:disabled) { transform: translateY(0); filter: brightness(.97); }
+.azs-export-btn:disabled { opacity: .6; cursor: default; }
+.azs-export-btn svg { opacity: .95; }
+.azs-export-spin {
+  width: 15px; height: 15px; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, .4); border-top-color: #fff;
+  animation: azs-spin .7s linear infinite;
+}
+@keyframes azs-spin { to { transform: rotate(360deg); } }
+
+/* Blok holati chip (Columns: the pult's 111 / 222 / 333) — tinted glass pill with
+   a glowing LED, the tabular code and the mode name. Colour comes from Radix
+   `data-accent-color` on the chip (green / orange / red; gray = not read yet). */
+.azs-mode-chip {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 24px; margin: 0; padding: 0 10px 0 9px; vertical-align: middle; appearance: none;
+  border: 1px solid var(--accent-a6); border-radius: 999px;
+  background-color: transparent; /* no UA button face under the tint */
+  background-image: linear-gradient(135deg, var(--accent-a2), var(--accent-a4));
+  color: var(--accent-11);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 1px 2px var(--accent-a3);
+  font-family: inherit; font-size: 12px; line-height: 1; white-space: nowrap;
+  font-variant-numeric: tabular-nums; user-select: none;
+}
+html.dark .azs-mode-chip { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 1px 2px rgba(0, 0, 0, .35); }
+.azs-mode-chip__led {
+  width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
+  background: var(--accent-9);
+  box-shadow: 0 0 0 2px var(--accent-a3), 0 0 7px var(--accent-9);
+}
+.azs-mode-chip__code { font-size: 13px; font-weight: 700; letter-spacing: .06em; }
+.azs-mode-chip__sep { width: 1px; height: 12px; border-radius: 1px; background: var(--accent-a6); }
+.azs-mode-chip__name { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; }
+.azs-mode-chip__chev { display: inline-flex; margin: 0 -4px 0 -2px; opacity: .5; transition: transform .14s ease, opacity .14s ease; }
+button.azs-mode-chip { cursor: pointer; transition: transform .12s ease, box-shadow .16s ease, border-color .14s ease, filter .12s ease; }
+button.azs-mode-chip:hover {
+  transform: translateY(-1px); border-color: var(--accent-a8); filter: saturate(1.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 6px 16px -8px var(--accent-a9);
+}
+html.dark button.azs-mode-chip:hover { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), 0 6px 18px -8px var(--accent-a9); }
+button.azs-mode-chip:hover .azs-mode-chip__chev { opacity: .9; transform: translateX(1px); }
+button.azs-mode-chip:active { transform: translateY(0); filter: brightness(.98); }
+button.azs-mode-chip:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
+/* Not reported by the pump yet: dashed outline, unlit LED. */
+.azs-mode-chip.is-unknown { border-style: dashed; background-image: none; background-color: var(--gray-a2); color: var(--gray-11); }
+.azs-mode-chip.is-unknown .azs-mode-chip__led { background: transparent; box-shadow: inset 0 0 0 1.5px var(--gray-8); }
+/* Dongle firmware without the command (fw < 0.04): visible, muted, not actionable. */
+.azs-mode-chip.is-unsupported { opacity: .55; cursor: not-allowed; }
+@media (prefers-reduced-motion: reduce) { button.azs-mode-chip, .azs-mode-chip__chev { transition: none; } }
+
+/* Arizalar — a still-`new` request (waiting for the CEO's decision) carries a
+   calm blue tint + accent bar, so pending items stand out without reading as an
+   error (no red, no motion). */
+.azs-req-new td { background-color: var(--blue-a3); }
+.azs-req-new td:first-child { box-shadow: inset 3px 0 0 var(--blue-9); }
