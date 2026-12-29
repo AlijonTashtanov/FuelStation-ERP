@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { fmtLongDate } from '@/utils/format';
 
 /** Live premium clock for the topbar centre: "1-iyun 2026 | 21:48:12".
- *  Date is localized (uz/ru) via Intl; time is 24h with tabular digits so it
+ *  Date is localized (uz/ru) by fmtLongDate; time is 24h with tabular digits so it
  *  never jitters as the numbers change. Ticks once a second. */
 const two = (n: number) => String(n).padStart(2, '0');
 
@@ -15,20 +16,7 @@ export function TopbarClock() {
     return () => clearInterval(id);
   }, []);
 
-  const locale = i18n.language === 'ru' ? 'ru-RU' : 'uz-UZ';
-  let dateStr: string;
-  try {
-    dateStr = new Intl.DateTimeFormat(locale, {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    }).format(now);
-  } catch {
-    dateStr = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'long', year: 'numeric' }).format(now);
-  }
-  // Trim CLDR noise so both locales read cleanly like "1-iyun 2026":
-  // uz gives "1-iyun, 2026" (comma) and ru "1 июня 2026 г." (era suffix).
-  dateStr = dateStr.replace(/,/g, '').replace(/\s*г\.?$/i, '').trim();
+  const dateStr = fmtLongDate(now, i18n.language);
   const timeStr = `${two(now.getHours())}:${two(now.getMinutes())}:${two(now.getSeconds())}`;
 
   return (

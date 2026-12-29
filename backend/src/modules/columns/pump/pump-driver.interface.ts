@@ -40,6 +40,8 @@ export interface PumpSession {
   /** Nozzle number within the pump address (DART: 1 unless the controller
    *  puts several nozzles behind one address). */
   nozzle?: number | null;
+  /** DART: false = release the pump on an ERP order only (FuelColumn.terminalFill). */
+  terminalFill?: boolean;
   /** Optional transport override (remote agent). Omitted → a local port. */
   transportFactory?: TransportFactory;
   /** Set for a simulated (demo) tenant's column: the factory returns the
@@ -57,6 +59,12 @@ export interface IPumpDriver {
   readonly state: LiveState;
   /** A finished/paused fill is retained on the tablo awaiting Sbros. */
   readonly hasFillOnTablo: boolean;
+  /** The nozzle is back in its holder — only a driver whose pump reports the nozzle
+   *  has it (DART); undefined elsewhere. A hung-up nozzle ends an ERP order for good:
+   *  AutoSbrosService saves the fill then, without the N-minute wait. */
+  readonly nozzleHung?: boolean;
+  /** Locked for the terminal, nozzle lifted, no ERP order (DART; undefined elsewhere). */
+  readonly needsOrder?: boolean;
   /** An ERP dose is loaded but nothing dispensed — the 0 L stall (Resume/Cancel UI). */
   readonly doseArmed: boolean;
   /** A keypad (pult) fill is the active/retained transaction. */
@@ -125,6 +133,8 @@ export interface IPumpDriver {
   setPrice(value: number): Promise<SetPriceResult>;
   seedPricePerLiter(somPerLiter: number): void;
   setLedgerPricePerLiter(somPerLiter: number): void;
+  /** Lock / unlock fills nobody ordered in the ERP, on a live column (DART only). */
+  setTerminalFill?(allowed: boolean): void;
 
   // ── Local buttons (the pult's 111 / 222 / 333) ──
   /** Set the column's local-button mode. Clean idle only — otherwise refuses

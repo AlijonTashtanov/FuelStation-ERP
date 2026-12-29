@@ -7,6 +7,9 @@ import { PK_OPTS } from '../../common/config/db-type';
  * terminal default outside a request). Terminal-global state lives in
  * `terminal_state` (see TerminalState).
  */
+export const DEFAULT_PAYMENT_METHODS = ['cash', 'card', 'click', 'payme', 'oson', 'humo'] as const;
+export type DefaultPaymentMethod = (typeof DEFAULT_PAYMENT_METHODS)[number];
+
 @Entity('settings')
 @Index('uq_settings_fillial', ['fillialId'], { unique: true })
 export class Settings {
@@ -146,4 +149,11 @@ export class Settings {
    *  pump shows the sum itself. Station-owned (not in SETTINGS_AUTHORITATIVE_FIELDS). */
   @Column({ type: 'boolean', default: false })
   sumRoundUp: boolean;
+
+  /** The tender of a fill nobody chose one for (owner, 2026-12-29): preselected in the
+   *  fill dialog, and booked on a fill made at the pump itself and on recovered ('lost')
+   *  litres. Never 'transfer' / 'debt' — those need a client. Station-owned (not in
+   *  SETTINGS_AUTHORITATIVE_FIELDS). Changing it touches no sale already booked. */
+  @Column({ type: 'varchar', length: 16, default: 'card' })
+  defaultPaymentMethod: DefaultPaymentMethod;
 }

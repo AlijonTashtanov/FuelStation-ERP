@@ -52,6 +52,8 @@ interface Settings {
   sumRoundUp: boolean;
   /** v1.5 hybrid pult bridge: reset the pult's 901 (shift litres) when the shift closes. Default off. */
   shiftCounterResetOnClose: boolean;
+  /** Preselected in the fill dialog; booked on pump-side and recovered fills. */
+  defaultPaymentMethod?: string;
   /** Auto-Sbros: a finished ERP fill is saved after N minutes (0 = off, 1..60). */
   autoSbrosMinutes: number;
   autoSbrosFull: boolean;
@@ -182,6 +184,7 @@ export default function Settings() {
       // Default OFF: only an explicit switch-on reaches the pump.
       sumDoseEnabled: form.sumDoseEnabled === true,
       sumRoundUp: form.sumRoundUp === true,
+      defaultPaymentMethod: form.defaultPaymentMethod || 'card',
       shiftCounterResetOnClose: form.shiftCounterResetOnClose === true,
       // 0 = off; whole minutes 1..60 (the DTO rejects anything else).
       autoSbrosMinutes: Math.min(60, Math.max(0, Math.floor(Number(form.autoSbrosMinutes) || 0))),
@@ -275,6 +278,23 @@ export default function Settings() {
                 />
               </Flex>
               <Text size="1" color="gray">{t('common.showInactiveColumnsHint')}</Text>
+            </Box>
+            <Box pt="2">
+              <Flex align="center" justify="between" gap="3">
+                <Text size="2">{t('common.defaultPayment')}</Text>
+                <Select.Root
+                  value={form.defaultPaymentMethod || 'card'}
+                  onValueChange={(v) => setForm({ ...form, defaultPaymentMethod: v })}
+                >
+                  <Select.Trigger style={{ width: 110 }} />
+                  <Select.Content>
+                    {['cash', 'card', 'click', 'payme', 'oson', 'humo'].map((m) => (
+                      <Select.Item key={m} value={m}>{t(`common.${m}`)}</Select.Item>
+                    ))}
+                  </Select.Content>
+                </Select.Root>
+              </Flex>
+              <Text size="1" color="gray">{t('common.defaultPaymentHint')}</Text>
             </Box>
             {anySumDose && (
               <Box pt="2">

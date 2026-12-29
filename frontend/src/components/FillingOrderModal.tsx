@@ -78,6 +78,7 @@ function FillingOrderModal({
   fastAmounts = [],
   sumDoseEnabled = false,
   sumRoundUp = false,
+  defaultPayment = PAY_METHOD.CARD,
   onClose,
 }: {
   column: Column;
@@ -95,6 +96,8 @@ function FillingOrderModal({
    *  so the tablo never shows less than the paid sum; the sale books litres × price. The
    *  Dashboard passes it only on a station WITHOUT a sum-dose (hybrid) column. */
   sumRoundUp?: boolean;
+  /** Settings → «Standart to'lov turi»: the tender preselected for a new fill. */
+  defaultPayment?: PAY_METHOD;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -131,7 +134,7 @@ function FillingOrderModal({
   // i.e. the «limit yukla» preview has had a chance to arm. The Start button is
   // gated on this so it can't fire before the dose is loaded on the pump.
   const inputSettled = mode === 'liters' ? litersSettled : amountSettled;
-  const [paymentMethod, setPaymentMethod] = useState<PAY_METHOD>(PAY_METHOD.CARD);
+  const [paymentMethod, setPaymentMethod] = useState<PAY_METHOD>(defaultPayment);
   // Optional 2-way split (non-corporate): the operator types ONE tender's
   // amount and the second auto-fills the remainder — same model as the Sales
   // page payment cell. Off by default (single tender is the common case).
@@ -261,16 +264,15 @@ function FillingOrderModal({
 
   // Settings → «Avto-Sbros»: while this dialog sits on a finished fill the operator may
   // still be choosing the tender / client — tell the station to hold its clock (now and
-  // every 20 s; the backend restarts the N-minute wait from the last hold). Skipped only
-  // when the setting is known to be off — unreadable settings still hold.
-  const autoSbrosOff = Number(settings?.autoSbrosMinutes) === 0;
+  // every 20 s; the backend restarts the N-minute wait from the last hold). Sent with the
+  // setting off too: a DART pump saves an order when the nozzle is hung up (2026-12-29).
   useEffect(() => {
-    if (!fillOnTablo || autoSbrosOff) return;
+    if (!fillOnTablo) return;
     const hold = () => void api.post(`/columns/${column.id}/auto-sbros-hold`).catch(() => undefined);
     hold();
     const h = setInterval(hold, 20_000);
     return () => clearInterval(h);
-  }, [fillOnTablo, autoSbrosOff, column.id]);
+  }, [fillOnTablo, column.id]);
 
   // A limit dose armed on the firmware but 0 L dispensed (the 0 L stall, proven on
   // the bench): the card looks idle but a keypad Pusk would run the 2-5 L dose.
@@ -338,6 +340,10 @@ function FillingOrderModal({
   // When THIS modal instance opened. A response older than this describes a
   // fill this session never saw — see the freshness gate below.
   const mountedAtRef = useRef(Date.now());
+  // The setting arrived after the dialog opened: still only a preselection.
+  useEffect(() => {
+    if (!seededRef.current && !touchedRef.current) setPaymentMethod(defaultPayment);
+  }, [defaultPayment]);
   useEffect(() => {
     if (
       activeFill &&
@@ -1563,9 +1569,9 @@ function FillingOrderModal({
                     // Picking a client flips the payment to Korporativ
                     // (transfer) — the operator can still tap another tender if
                     // the driver pays at the pump. Clearing the client (✕)
-                    // snaps it back to Karta for plain (non-corp) transactions.
+                    // snaps it back to the default tender for plain (non-corp) transactions.
                     if (v) setPaymentMethod(PAY_METHOD.TRANSFER);
-                    else setPaymentMethod(PAY_METHOD.CARD);
+                    else setPaymentMethod(defaultPayment);
                   }}
                   placeholder={t('common.select_client')}
                   searchPlaceholder={t('common.search_client')}

@@ -125,7 +125,10 @@ export class ColumnsService {
     }
     const refs =
       dto.fuelTypeId !== undefined || dto.tankId !== undefined ? await this.resolveFuelRefs(dto, col) : null;
-    Object.assign(col, dto, refs ?? {});
+    // A field the patch does not name arrives as an own `undefined` property of the
+    // DTO; copied over, it made `active` falsy and the caller CLOSED the live column.
+    const patch = Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined));
+    Object.assign(col, patch, refs ?? {});
     // A freshly tested 902 baseline gets its read timestamp stamped here.
     if (dto.lastLifetimeCounterL != null) col.lastLifetimeCounterAt = new Date();
     return this.repo.save(col);

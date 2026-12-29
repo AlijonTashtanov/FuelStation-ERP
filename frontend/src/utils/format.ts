@@ -48,6 +48,29 @@ export function fmtDate(d: string | number | Date | null | undefined): string {
   return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
 }
 
+/* V8 ships no Uzbek month / weekday names (it prints "M12", "Mon") — ours. */
+const UZ_MONTHS = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'];
+const UZ_WEEKDAYS = ['Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh', 'Ya'];
+
+/** "29-dekabr 2026" / "29 декабря 2026". */
+export function fmtLongDate(d: Date, lang: string): string {
+  if (lang !== 'ru') return `${d.getDate()}-${UZ_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  return new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(d).replace(/\s*г\.?$/i, '');
+}
+
+/** Calendar heading: "dekabr 2026" / "декабрь 2026 г.". */
+export function fmtMonthYear(d: Date, lang: string): string {
+  if (lang !== 'ru') return `${UZ_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  return new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric' }).format(d);
+}
+
+/** Short weekday names, Monday first. */
+export function weekdayNames(lang: string): string[] {
+  if (lang !== 'ru') return UZ_WEEKDAYS;
+  const wd = new Intl.DateTimeFormat('ru-RU', { weekday: 'short' });
+  return Array.from({ length: 7 }, (_, i) => wd.format(new Date(2024, 0, 1 + i)));
+}
+
 /** Round a value (or backend DECIMAL string) to 2 decimals as a Number — useful for input `value=` so trailing zeros are dropped and the input shows e.g. 4773.5 instead of 4773.500. */
 export function round2(n: number | string | null | undefined): number {
   return Math.round(Number(n ?? 0) * 100) / 100;

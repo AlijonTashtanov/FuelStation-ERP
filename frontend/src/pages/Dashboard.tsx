@@ -20,6 +20,7 @@ import FillingOrderModal from '@/components/FillingOrderModal';
 import ShiftDetailModal from '@/components/ShiftDetailModal';
 import LiveNumber from '@/components/LiveNumber';
 import { useAuthStore } from '@/store/auth';
+import type { PAY_METHOD } from '@/types';
 import { useApiMutation } from '@/hooks/useApiMutation';
 import { useColumnCounter } from '@/hooks/useColumnCounter';
 import { toast } from '@/store/toast';
@@ -59,6 +60,9 @@ interface FuelColumn {
    *  field: nothing that keys on orderLiters (the modal's dose-reached logic, the
    *  progress tint) sees it. null = none, or the column's device cannot tell. */
   pultDose?: { state: 'entry' | 'fill'; unit: 'liters' | 'sum'; value: number } | null;
+  /** Locked for the terminal (Columns → «Terminaldan quyishga ruxsat» off): the
+   *  nozzle is lifted and no ERP order stands. */
+  needsOrder?: boolean;
   /** The column's device can arm a sum dose (protocol v1.3, capability SUM_DOSE). */
   sumDoseSupported?: boolean;
 }
@@ -354,14 +358,15 @@ const ColumnCard = memo(function ColumnCard({
       {(() => {
         const showOrder = c.orderFull || c.orderLiters != null;
         const pult = !showOrder && c.pultDose ? c.pultDose : null;
+        const needsOrder = !showOrder && c.connected && c.needsOrder;
         return (
           <Badge
-            color={pult ? 'blue' : 'green'}
-            variant="soft"
+            color={needsOrder ? 'red' : pult ? 'blue' : 'green'}
+            variant={needsOrder ? 'solid' : 'soft'}
             size="3"
             mt="4"
             radius="full"
-            style={{ fontSize: 15, visibility: showOrder || pult ? 'visible' : 'hidden' }}
+            style={{ fontSize: 15, visibility: showOrder || needsOrder || pult ? 'visible' : 'hidden' }}
           >
             {showOrder
               ? c.orderFull
@@ -370,6 +375,8 @@ const ColumnCard = memo(function ColumnCard({
                   (c.orderAmount != null
                     ? ` · ${Number(c.orderAmount).toLocaleString()} ${currency}`
                     : '')
+              : needsOrder
+                ? t('dashboard.needsOrder')
               : pult
                 ? `${t('dashboard.pultDoseLabel')}: ${
                     pult.unit === 'sum'
@@ -711,6 +718,7 @@ export default function Dashboard() {
     sumDoseEnabled?: boolean;
     /** Sum order: a 0.01 L remainder rounds UP (12.987 → 12.99), not down. */
     sumRoundUp?: boolean;
+    defaultPaymentMethod?: PAY_METHOD;
   }>({
     queryKey: ['settings', 'layout'],
     queryFn: () => api.get('/settings/layout').then((r) => r.data),
@@ -877,13 +885,17 @@ export default function Dashboard() {
     const onDisconnected = (p: any) => {
       if (!p?.columnId) return;
       // A device gone is a dose we can no longer see; the device tells it again on attach.
-      patchColumn(p.columnId, { connected: false, pultDose: null });
+      patchColumn(p.columnId, { connected: false, pultDose: null, needsOrder: false });
     };
     // The operator set / changed / cleared a dose on the pult keypad or the TRK (pump
     // protocol v1.3). Low-frequency; patch the card in place like a tick.
     const onOperatorDose = (p: any) => {
       if (!p?.columnId) return;
       patchColumn(p.columnId, { pultDose: p.dose ?? null });
+    };
+    const onNeedsOrder = (p: any) => {
+      if (!p?.columnId) return;
+      patchColumn(p.columnId, { needsOrder: !!p.on });
     };
     // A pump's own price drifted from the settings price — re-push the price
     // (setPriceAll) so the live total + the sale value match the pump.
@@ -913,6 +925,7 @@ export default function Dashboard() {
     s.on('column:any:connected', onConnected);
     s.on('column:any:disconnected', onDisconnected);
     s.on('column:any:operator-dose', onOperatorDose);
+    s.on('column:any:needs-order', onNeedsOrder);
     s.on('column:any:price-mismatch', onPriceMismatch);
     s.on('tank:update', onTank);
     s.on('shift:opened', onShift);
@@ -925,6 +938,7 @@ export default function Dashboard() {
       s.off('column:any:connected', onConnected);
       s.off('column:any:disconnected', onDisconnected);
       s.off('column:any:operator-dose', onOperatorDose);
+      s.off('column:any:needs-order', onNeedsOrder);
       s.off('column:any:price-mismatch', onPriceMismatch);
       s.off('tank:update', onTank);
       s.off('shift:opened', onShift);
@@ -1186,6 +1200,7 @@ export default function Dashboard() {
           // sum itself there (owner decision 2026-11-20); Settings hides the switch
           // the same way, so a stale stored `true` never applies here either.
           sumRoundUp={layout?.sumRoundUp === true && !columns.some((c) => c.sumDoseSupported === true)}
+          defaultPayment={layout?.defaultPaymentMethod}
           onClose={closeFill}
         />
       )}

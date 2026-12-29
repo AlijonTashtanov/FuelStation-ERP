@@ -10,6 +10,7 @@ import { DonglePumpDriver, fwVersionText, type DongleInfo } from '../pump/dongle
 import type { FwStatus, FwUpdateProgress, FwUpdateResult } from '../pump/pump-events';
 import { RealtimeGateway } from '../../realtime/realtime.gateway';
 import { SettingsService } from '../../settings/settings.service';
+import { DEFAULT_PAYMENT_METHODS, type DefaultPaymentMethod } from '../../settings/settings.entity';
 import { FuelService } from '../../fuel/fuel.service';
 import { SalesService } from '../../sales/sales.service';
 import type { PaymentLine } from '../../sales/sale.entity';
@@ -36,6 +37,8 @@ export interface ColumnSetPriceResult extends SetPriceResult {
 /** v1.3 / v1.5 per-column device features for GET /columns (listDoseFeatures). */
 type DoseFeatures = {
   operatorDose: OperatorDose | null;
+  /** Locked for the terminal, nozzle lifted, no ERP order. */
+  needsOrder: boolean;
   sumDoseSupported: boolean;
   shiftCounterSupported: boolean;
   shiftCounter: { liters: number; at: string } | null;
@@ -61,7 +64,8 @@ interface Active {
   shiftId: string | null;
   operatorId: string | null;
   operatorName: string | null;
-  paymentMethod: 'cash' | 'card' | 'click' | 'payme' | 'oson' | 'humo' | 'transfer' | 'debt';
+  /** null = no ERP order staged it (the dialog then shows the station's default). */
+  paymentMethod: 'cash' | 'card' | 'click' | 'payme' | 'oson' | 'humo' | 'transfer' | 'debt' | null;
   /** Optional split-payment breakdown staged for this fill (non-corporate),
    *  applied at Sbros when the sale is recorded. Null = single `paymentMethod`. */
   payments?: PaymentLine[] | null;
@@ -485,13 +489,13 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
       operatorName: shift.operatorName,
       clientId: null,
       vehiclePlate: null,
-      // Card-only station (owner decision 2026-07-08): every collected retail
-      // payment IS card, so recovered fuel defaults to 'card' — the expected
-      // card total then includes it, and the bank-terminal Z-report comparison
+      // Recovered fuel takes the station's default tender (Settings →
+      // «Standart to'lov turi»; owner decisions 2026-07-08 and 2026-12-29) — that
+      // tender's expected total then includes it, and the day's comparison
       // surfaces any uncharged fuel directly. 'lost' rows stay payment-editable
       // even after the shift closes (SalesService.updatePayment) so a row that
       // turns out uncharged/fraudulent can still be reclassified.
-      paymentMethod: 'card',
+      paymentMethod: await this.defaultTender(),
       liters: g,
       amount: Math.round(g * ppl),
       pricePerLiter: ppl,
@@ -1126,6 +1130,7 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
       address: column.deviceAddress,
       columnNumber: column.number,
       protocol: column.protocol ?? null,
+      terminalFill: column.terminalFill !== false,
       // DART: each LT-B Pro gun is its own pump address with a single nozzle (1);
       // `nozzleNumber` on the row is the dispenser's own label, not a wire value.
       nozzle: 1,
@@ -1228,7 +1233,7 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
         a.clientId = null;
         a.vehiclePlate = null;
         a.payments = null;
-        a.paymentMethod = 'card';
+        a.paymentMethod = null;
         a.pricePerLiter = 0;
         a.litersTarget = null;
         a.fullFill = false;
@@ -1269,6 +1274,12 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
       runWithTenant(tenantDb, async () => {
         if (this.shuttingDown) return;
         this.realtime.emitColumn(column.id, 'operator-dose', { dose });
+      }),
+    );
+    driver.on('needsOrder', ({ on }) =>
+      runWithTenant(tenantDb, async () => {
+        if (this.shuttingDown) return;
+        this.realtime.emitColumn(column.id, 'needs-order', { on });
       }),
     );
     driver.on('tick', (t) =>
@@ -1402,6 +1413,8 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
           // staging — pull the open shift on the fly and attribute the sale to
           // the on-duty operator (who opened the shift), with payment method 'card'.
           const shift = isPult ? await this.shifts.getCurrentOpenShift().catch(() => null) : null;
+          // The tender of a fill nobody chose one for (Settings).
+          const defaultTender = await this.defaultTender();
           let shiftId = isPult ? (shift?.id ?? null) : (staged?.shiftId ?? null);
 
           // An ERP-commanded fill with real litres but NO staged shift can only
@@ -1542,7 +1555,7 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
                 ? {
                     clientId: save.clientId ?? null,
                     vehiclePlate: save.vehiclePlate ?? null,
-                    paymentMethod: save.paymentMethod ?? 'card',
+                    paymentMethod: save.paymentMethod ?? defaultTender,
                     payments: save.payments ?? null,
                   }
                 : null
@@ -1550,7 +1563,7 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
                   clientId: save && save.clientId !== undefined ? save.clientId : (staged?.clientId ?? null),
                   vehiclePlate:
                     save && save.vehiclePlate !== undefined ? save.vehiclePlate : (staged?.vehiclePlate ?? null),
-                  paymentMethod: save?.paymentMethod ?? staged?.paymentMethod ?? 'cash',
+                  paymentMethod: save?.paymentMethod ?? staged?.paymentMethod ?? defaultTender,
                   payments: save && save.payments !== undefined ? save.payments : (staged?.payments ?? null),
                 };
 
@@ -1599,7 +1612,7 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
                 // the on-site default, so the Sales row isn't "—". A staging-lost
                 // fallback records NULL: nobody knows the tender — the row stays
                 // editable (updatePayment) for later classification.
-                paymentMethod: attrib ? (attrib.paymentMethod ?? 'cash') : fallbackShift ? null : 'card',
+                paymentMethod: attrib ? attrib.paymentMethod : fallbackShift ? null : defaultTender,
                 // Split breakdown. Allowed WITH or without a client: a split is
                 // between real tenders, so a corporate fill paid by split is settled
                 // at the pump (recorded 'paid', not debt). Re-anchored to the ACTUAL
@@ -1686,7 +1699,7 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
             // otherwise a pult fill's toast shows a previous fill's leftovers.
             clientId: attrib?.clientId ?? null,
             vehiclePlate: attrib?.vehiclePlate ?? null,
-            paymentMethod: attrib?.paymentMethod ?? (isPult ? 'card' : null),
+            paymentMethod: attrib?.paymentMethod ?? (isPult ? defaultTender : null),
             operatorName: staged?.operatorName ?? null,
             // Non-null when the station saved this fill by itself (auto-Sbros).
             autoSbrosMinutes: staged?.autoSbrosMinutes ?? null,
@@ -1714,8 +1727,8 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
             // getActiveFill() reported the PREVIOUS fill's method — which the modal
             // seeds. Harmless while pult sales ignored it; now that they honour the
             // operator's choice, a stale seed would book a tender nobody picked.
-            // Back to the on-site default so the seed matches the modal's own.
-            active.paymentMethod = 'card';
+            // null: the modal then shows the station's default tender.
+            active.paymentMethod = null;
           }
         }),
       );
@@ -1734,10 +1747,10 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
       shiftId: null,
       operatorId: null,
       operatorName: null,
-      // Idle default = the on-site default for a fill nobody staged (pult). Every
-      // ERP fill overwrites it in startFilling(), and completion resets it here —
-      // so what getActiveFill() reports (→ the modal's seed) is never a leftover.
-      paymentMethod: 'card',
+      // null = nobody staged a tender. Every ERP fill overwrites it in startFilling(),
+      // and completion resets it — so what getActiveFill() reports (→ the modal's
+      // seed) is never a leftover.
+      paymentMethod: null,
       pricePerLiter: 0,
       fillSeq: 0,
     });
@@ -1801,6 +1814,19 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
     if (!a) return;
     await a.driver.close();
     this.drivers.delete(key);
+  }
+
+  /** Settings → «Standart to'lov turi»; unreadable settings must not hold up a sale. */
+  private async defaultTender(): Promise<DefaultPaymentMethod> {
+    const m = (await this.settings.get().catch(() => null))?.defaultPaymentMethod;
+    return m && DEFAULT_PAYMENT_METHODS.includes(m) ? m : 'card';
+  }
+
+  /** Something on this column is not saved yet: a running fill, one standing on the
+   *  tablo, a released order. Its driver must not be replaced now. */
+  hasUnfinishedFill(columnId: string): boolean {
+    const d = this.drivers.get(this.dkey(columnId))?.driver;
+    return !!d && (d.state === 'filling' || d.hasFillOnTablo || d.doseArmed);
   }
 
   isFilling(columnId: string): boolean {
@@ -2298,6 +2324,41 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
     return a.driver.session.protocol === 'dart' && Number(a.driver.session.address) === Number(target.address ?? 1);
   }
 
+  /** «Terminaldan quyishga ruxsat» switched on a live column (closed: read at the next open). */
+  setTerminalFill(columnId: string, allowed: boolean): void {
+    this.drivers.get(this.dkey(columnId))?.driver.setTerminalFill?.(allowed);
+  }
+
+  /** Which DART addresses on `comPort` answer that no active row holds yet — so a new
+   *  dispenser is found without typing its address. Rows already set up are never
+   *  asked: their pumps belong to their own drivers. Each address goes through
+   *  testConnection(); a silent one takes ~4 s, hence several at a time. */
+  async scanDartAddresses(comPort: string): Promise<{
+    used: number[];
+    found: Array<{ address: number; lifetimeLiters: number | null }>;
+  }> {
+    const up = String(comPort ?? '').trim().toUpperCase();
+    if (!up) throw new BadRequestException('COM port tanlanmagan');
+    const onPort = (await this.repo.find({ where: { active: true } })).filter((c) => c.comPort?.toUpperCase() === up);
+    if (onPort.some((c) => c.protocol !== 'dart')) throw new BadRequestException(`com_port_in_use:${onPort.map((c) => c.number).join(', ')}`);
+    // Asking silent addresses takes line time a running fill needs.
+    const busy = this.tenantDrivers().filter(([, a]) => a.driver.session.comPort.toUpperCase() === up && a.driver.state === 'filling');
+    if (busy.length) throw new BadRequestException(`dart_scan_busy:${busy.map(([, a]) => a.columnNumber).join(', ')}`);
+    const used = [...new Set(onPort.map((c) => Number(c.deviceAddress)))].sort((x, y) => x - y);
+    const queue = Array.from({ length: 32 }, (_, i) => i + 1).filter((n) => !used.includes(n));
+    const found: Array<{ address: number; lifetimeLiters: number | null }> = [];
+    const worker = async () => {
+      for (let address = queue.shift(); address !== undefined; address = queue.shift()) {
+        const r = await this.testConnection(comPort, { protocol: 'dart', address });
+        if (r.responded) found.push({ address, lifetimeLiters: r.lifetimeLiters ?? null });
+      }
+    };
+    await Promise.all(Array.from({ length: 10 }, worker));
+    found.sort((x, y) => x.address - y.address);
+    this.log.log(`DART scan on ${comPort}: in use ${used.join(', ') || '—'}; found ${found.map((f) => f.address).join(', ') || 'nothing new'}`);
+    return { used, found };
+  }
+
   /** Connection test: send a "current state" poll to the pump on a COM
    *  port and report whether it replied. A live column holding the port
    *  answers through its own driver; otherwise a TEMPORARY driver is opened on
@@ -2579,6 +2640,7 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
     for (const [key, a] of this.tenantDrivers()) {
       out[a.columnId] = {
         operatorDose: a.driver.operatorDose,
+        needsOrder: a.driver.needsOrder ?? false,
         sumDoseSupported: a.driver.sumDoseSupported,
         shiftCounterSupported: a.driver.shiftCounterSupported,
         shiftCounter: a.driver.shiftCounterSupported ? (this.shiftCounters.get(key) ?? null) : null,
@@ -3402,14 +3464,13 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
         columnNumber: colNum,
         shiftId: shift.id,
         // Attribute the recovered fill to the on-duty operator (who opened the
-        // shift). Card-only station → recovered fuel defaults to 'card' (owner
-        // decision 2026-07-08); the row stays editable after close for
+        // shift), on the station's default tender; the row stays editable after close for
         // reclassification (see recordLostSale for the full rationale).
         operatorId: shift.operatorId,
         operatorName: shift.operatorName,
         clientId: null,
         vehiclePlate: null,
-        paymentMethod: 'card',
+        paymentMethod: await this.defaultTender(),
         liters: gap,
         amount: Math.round(gap * ppl),
         pricePerLiter: ppl,

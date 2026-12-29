@@ -21,6 +21,7 @@ Thumbs.db
 backend/dist-exe/
 # Local station (edge) build used by benzin-local/start-edge.ps1
 backend/dist-edge/
+backend/dist-e2e/
 # Tauri: bundled sidecar (140MB, copied from backend/dist-exe by build.ps1) +
 # Rust build output. Source (src/, Cargo.toml, tauri.conf.json, icons/, splash/,
 # build.ps1) IS committed so the installer can be rebuilt.

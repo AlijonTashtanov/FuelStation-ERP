@@ -223,6 +223,7 @@ export default function Shifts() {
 
       <Card>
         {isLoading ? <Text color="gray">{t('common.loading')}</Text> : (
+          <div style={{ overflowX: 'auto' }}>
           <table className="azs-table">
             <thead>
               <tr>
@@ -245,7 +246,7 @@ export default function Shifts() {
                   <td>{s.openedByName}</td>
                   <td>{fmtDateTime(s.openedAt)}</td>
                   <td>{fmtDateTime(s.closedAt)}</td>
-                  <td><Badge color={s.status === 'open' ? 'green' : 'gray'}>{s.status}</Badge></td>
+                  <td><Badge color={s.status === 'open' ? 'green' : 'gray'}>{t(`shifts.st.${s.status}`, { defaultValue: s.status })}</Badge></td>
                   <td className="text-right text-mono">{Number(s.totalLiters).toFixed(2)}</td>
                   <td className="text-right text-mono">{Number(s.totalAmount).toLocaleString()}</td>
                   <td className="text-right text-mono">{s.totalTransactions}</td>
@@ -276,7 +277,8 @@ export default function Shifts() {
                         ? <SnapLines rows={tankLines(s.tanksAtClose)} />
                         : Number(s.tankLitersAtClose).toFixed(2)}
                   </td>
-                  <td>
+                  {/* stays in view when the wide table scrolls sideways */}
+                  <td style={{ position: 'sticky', right: 0, background: 'var(--color-panel-solid)' }}>
                     <Button size="1" variant="soft" onClick={() => setSelected(s.id)}>
                       {t('common.details')}
                     </Button>
@@ -288,6 +290,7 @@ export default function Shifts() {
               )}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
 

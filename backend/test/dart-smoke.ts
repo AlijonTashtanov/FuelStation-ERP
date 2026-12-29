@@ -247,6 +247,7 @@ async function main(): Promise<void> {
 
   // ── 6. Price change for one nozzle ────────────────────────────────────────
   console.log('price');
+  drivers[5].setLedgerPricePerLiter(12950); // else the driver rightly puts the old ERP price back
   const pr = await drivers[5].setPrice(12950);
   check('setPrice reaches only its own pump', pr.ok && pumps[5].priceRaw === 12950 && pumps[4].priceRaw === PRICES[4] && drivers[5].pumpPrice === 12950, JSON.stringify(pr));
   check('an out-of-range price is refused without touching the wire', !(await drivers[5].setPrice(1234567)).ok && pumps[5].priceRaw === 12950);
@@ -432,6 +433,7 @@ async function main(): Promise<void> {
   // (on hardware the first release after a connect went out as ONE block,
   // before the driver knew the controller, and was ignored).
   rtPump.liftNozzle();
+  rtPump.bareFirstAnswer = true; // the position is unknown at first — not "hung up"
   const rt3 = await createPumpDriver(
     { columnId: 'c-rt', comPort: 'COM79', baudRate: 9600, address: 1, columnNumber: 1, protocol: 'dart', nozzle: 1 },
     { dartLinkFactory: rtLine.factory, listPorts: async () => [] },
@@ -452,6 +454,82 @@ async function main(): Promise<void> {
   );
   rtPump.hangNozzle();
   check('…and its fill ends cleanly', await waitFor(() => rt3.cleanIdle));
+
+  // «Terminaldan quyishga ruxsat» off: only an ERP order releases the pump.
+  const needs: boolean[] = [];
+  const lockDone: PumpCompleted[] = [];
+  rt3.on('needsOrder', (e: { on: boolean }) => needs.push(e.on));
+  rt3.on('completed', (c: PumpCompleted) => lockDone.push(c));
+  rt3.setTerminalFill!(false);
+  await sleep(1500);
+  rtPump.received.length = 0;
+  rtPump.liftNozzle();
+  check('locked: a lifted nozzle asks for an ERP order', await waitFor(() => rt3.needsOrder === true && needs.join() === 'true'));
+  await sleep(3000);
+  const sentAuthorize = () => rtPump.received.flat().some((t) => t.trans === Cd.COMMAND && t.data[0] === Dcc.AUTHORIZE);
+  check('…and is never released', rtPump.status === PumpStatus.RESET && !sentAuthorize(), String(rtPump.status));
+  rt3.setTerminalFill!(true);
+  await sleep(3000);
+  check('unlocked with the nozzle still in the hand: not released, nothing asked for', rtPump.status === PumpStatus.RESET && !sentAuthorize() && needs.join() === 'true,false', needs.join());
+  rtPump.hangNozzle();
+  await sleep(1500);
+  rt3.setTerminalFill!(false);
+  await rt3.startFill({ liters: 1, pricePerLiter: 13000 });
+  check('locked: an ERP order is released as always, and stays released', rtPump.status === PumpStatus.AUTHORIZED && !rt3.needsOrder);
+  await sleep(2500);
+  rtPump.liftNozzle();
+  check('…and runs to its preset', await waitFor(() => rt3.hasFillOnTablo && rtPump.volumeCl === 100), String(rtPump.volumeCl));
+  await sleep(3000);
+  check('the customer takes his time: not hung up yet', rt3.nozzleHung === false);
+  rtPump.hangNozzle();
+  check('…and hanging up seconds after the end is noticed', await waitFor(() => rt3.nozzleHung === true));
+  rtPump.hangNozzle();
+  check('…and is saved', (await rt3.sbros()).ok && lockDone.length === 1 && lockDone[0].reason === 'target' && lockDone[0].liters === 1, JSON.stringify(lockDone));
+  // The lock switched on while a release of the driver's own is standing.
+  rt3.setTerminalFill!(true);
+  await sleep(1500);
+  rtPump.holdTrigger = true;
+  rtPump.liftNozzle();
+  check('unlocked again: a lift is released', await waitFor(() => rtPump.status === PumpStatus.FILLING && rt3.isPultFill));
+  rt3.setTerminalFill!(false);
+  check('locked meanwhile: the pump is STOPPED, the nozzle still out', await waitFor(() => rtPump.status === PumpStatus.RESET && rt3.needsOrder === true), String(rtPump.status));
+  check('…with nothing booked', lockDone.length === 1);
+  rtPump.hangNozzle();
+  check('nozzle back: nothing is asked for', await waitFor(() => rt3.needsOrder === false && needs[needs.length - 1] === false));
+
+  // Stop with the nozzle out and the motor on, 0 L (hardware 2026-12-29: the ERP
+  // sent RESET, the pump answered "idle" and ran on until the nozzle was hung up).
+  await sleep(1200);
+  await rt3.startFill({ liters: 5, pricePerLiter: 13000 });
+  rtPump.liftNozzle();
+  await sleep(2000);
+  check('running at 0 L with the trigger closed', rtPump.status === PumpStatus.FILLING && rtPump.volumeCl === 0);
+  const stopErr0 = await throws(() => rt3.stop());
+  check('Stop really stops it, and the order is gone', stopErr0 === null && rtPump.status === PumpStatus.RESET && !rt3.doseArmed && !rt3.hasFillOnTablo && lockDone.length === 1, `${stopErr0} ${rtPump.status}`);
+  rtPump.hangNozzle();
+  await sleep(1500);
+  rtPump.holdTrigger = false;
+  await rt3.startFill({ liters: 50, pricePerLiter: 13000 });
+  rtPump.liftNozzle();
+  await waitFor(() => rt3.liveState === 'filling');
+  const stopErr1 = await throws(() => rt3.stop());
+  check('Stop in the middle of a fill keeps its litres for Sbros', stopErr1 === null && rtPump.status === PumpStatus.FILLING_COMPLETED && rt3.hasFillOnTablo && rtPump.volumeCl > 0 && rtPump.volumeCl < 5000, `${stopErr1} ${rtPump.status} ${rtPump.volumeCl}`);
+  rtPump.hangNozzle();
+  check('…which books exactly them', (await rt3.sbros()).ok && lockDone.length === 2 && lockDone[1].liters === rtPump.volumeCl / 100, JSON.stringify([lockDone[1], rtPump.volumeCl]));
+  await sleep(1200);
+  // A pump that does not obey: the ERP must not say "stopped", nor lose the fill.
+  rtPump.ignoresStop = true;
+  rtPump.holdTrigger = true;
+  await rt3.startFill({ liters: 1, pricePerLiter: 13000 });
+  rtPump.liftNozzle();
+  await sleep(2000);
+  const stopErr2 = await throws(() => rt3.stop());
+  check('a pump that ignores STOP: the ERP says so', stopErr2 !== null && rtPump.status === PumpStatus.FILLING, String(stopErr2));
+  rtPump.holdTrigger = false;
+  check('…and still follows the fill', await waitFor(() => rt3.hasFillOnTablo && rtPump.volumeCl === 100));
+  rtPump.hangNozzle();
+  check('…and books it', (await rt3.sbros()).ok && lockDone.length === 3 && lockDone[2].liters === 1, JSON.stringify(lockDone[2]));
+  rtPump.ignoresStop = false;
   await rt3.close();
   rtLine.dispose();
 

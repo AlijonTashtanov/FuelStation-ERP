@@ -71,6 +71,9 @@ export interface PumpDriverEvents {
   /** The operator's dose changed (null = nothing stands there any more). Only
    *  from a device with the OPERATOR_DOSE capability; others never emit it. */
   operatorDose: { dose: OperatorDose | null };
+  /** A locked pump (terminalFill off): its nozzle was lifted with no ERP order /
+   *  the nozzle is back or an order came. Only DART emits it. */
+  needsOrder: { on: boolean };
 }
 
 // ─── Command result DTOs (v1-compatible shapes) ──────────────────────────────

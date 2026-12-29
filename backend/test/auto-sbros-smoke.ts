@@ -131,6 +131,36 @@ function world(over: { settings?: any; driver?: any; cand?: any; liveLiters?: nu
     t('7 pumping → never', pumping.calls.length === 0);
     t('7b no staged ERP order (staging lost) → never', noOrder.calls.length === 0);
   }
+  // 7c. A pump that reports its nozzle (DART): hanging it up saves the ERP order at once.
+  {
+    const off = { autoSbrosMinutes: 0, autoSbrosFull: false, autoSbrosDose: false };
+    const w = world({ settings: off, driver: { nozzleHung: false } });
+    await w.at(0);
+    await w.at(30 * MIN);
+    const lifted = w.calls.length;
+    w.driver.nozzleHung = true;
+    await w.at(30 * MIN + 2_000);
+    t('7c nozzle still out → waits; hung up → saved at the next sweep, setting off', lifted === 0 && w.calls.length === 1 && w.calls[0].patch === undefined && w.calls[0].opts?.autoMinutes === undefined);
+    const part = world({ settings: off, driver: { nozzleHung: true }, liveLiters: 7 });
+    await part.at(0);
+    t('7d a dose cut short is saved too once hung up', part.calls.length === 1);
+    const pult = world({ settings: off, driver: { nozzleHung: true, isPultFill: true } });
+    await pult.at(0);
+    t('7e a pult fill is not this service’s business (the driver books it)', pult.calls.length === 0);
+    const held = world({ settings: off, driver: { nozzleHung: true } });
+    held.svc.hold('1');
+    await held.at(20_000);
+    const during = held.calls.length;
+    await held.at(26_000);
+    t('7f an open fill dialog defers it, and it is saved after the dialog closes', during === 0 && held.calls.length === 1);
+    const fail = world({ settings: off, driver: { nozzleHung: true } });
+    fail.bus.failures = 1;
+    await fail.at(0);
+    await fail.at(2_000);
+    const early = fail.calls.length;
+    await fail.at(30_000);
+    t('7g a refused save is retried once after 30 s', early === 1 && fail.calls.length === 2);
+  }
   // 8. The open dialog holds the clock: a hold at 1:30 moves the deadline to 3:30.
   {
     const w = world();

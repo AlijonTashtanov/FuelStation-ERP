@@ -53,6 +53,12 @@ export class FuelColumn extends BaseEntity {
   @Column({ type: 'varchar', length: 16, nullable: true })
   protocol: 'dart' | null;
 
+  /** «Terminaldan quyishga ruxsat» (DART rows only). false = the pump is released
+   *  by an ERP order alone: a nozzle lifted without one gets no fuel, and the
+   *  dashboard card says an order is needed. The pump's keys themselves stay live. */
+  @Column({ type: 'boolean', default: true })
+  terminalFill: boolean;
+
   /** Windows COM port: COM1..COM255 */
   @Column({ type: 'varchar', length: 16 })
   comPort: string;

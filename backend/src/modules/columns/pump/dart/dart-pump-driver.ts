@@ -111,6 +111,13 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
   // ── What the pump last told us ──
   private status: number | null = null;
   private nozzleOut = false;
+  /** The pump has told us the nozzle position at least once. Until then
+   *  `nozzleOut = false` is only a default, not "hung up". */
+  private nozzleSeen = false;
+  private lastNozzleAskAt = 0;
+  /** When the nozzle position was last told, and when the last fill ended. */
+  private nozzleAt = 0;
+  private endedAt = 0;
   /** Litres of the current / last fill as the pump reports them. */
   private liters = 0;
   private fillInfoAt = 0;
@@ -151,6 +158,15 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
    *  backend starts) would otherwise be released again at once, without limit. */
   private nozzleRested = false;
   private lastPriceSyncAt = 0;
+  /** RETURN_FILLING_INFO blocks whose answer is still due, and the arrival times of
+   *  the fill figures nobody asked for (see `pumping`). */
+  private fillDue = 0;
+  private fillAskedAt = 0;
+  private streamAt: number[] = [];
+  private lastHaltAt = 0;
+  /** May a lifted nozzle be released with no ERP order (the row's terminalFill)? */
+  private terminalFill: boolean;
+  private lastNeedsOrder = false;
   /** The nozzle was seen out since the pump was last released. */
   private liftedSinceRelease = false;
   /** The pump's fill figure as first read after the release — on a Real-Tech
@@ -172,6 +188,7 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
     this.pump = Number(session.address);
     this.nozzle = Number(session.nozzle) > 0 ? Number(session.nozzle) : 1;
     this.linkFactory = deps.linkFactory ?? serialDartLink;
+    this.terminalFill = AUTO_AUTHORIZE && session.terminalFill !== false;
   }
 
   // ── Read surface ──────────────────────────────────────────────────────────
@@ -186,6 +203,22 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
   }
   get hasFillOnTablo(): boolean {
     return this.opened && this.onDisplay && this.liters > 0;
+  }
+  get nozzleHung(): boolean {
+    // On the Real-Tech controller a position told before the fill ended is the
+    // holster BEFORE the fill (a short one is over between two questions).
+    if (this.replyStuck && this.onDisplay && this.nozzleAt <= this.endedAt) return false;
+    return this.opened && this.online && this.nozzleSeen && !this.nozzleOut;
+  }
+  /** The Real-Tech controller is running: released with the nozzle out, it streams
+   *  its fill figures unasked, ~11 a second, litres moving or not — and nothing of
+   *  the kind with the nozzle out and no release (hardware, 2026-12-29). */
+  private get pumping(): boolean {
+    const from = Date.now() - 1000;
+    return this.replyStuck && this.streamAt.filter((t) => t > from).length >= 3;
+  }
+  get needsOrder(): boolean {
+    return this.opened && this.online && !this.terminalFill && this.status === PumpStatus.RESET && this.nozzleSeen && this.nozzleOut && !this.order;
   }
   get doseArmed(): boolean {
     return this.opened && this.status === PumpStatus.AUTHORIZED && !!this.order && !this.order.pult;
@@ -295,12 +328,15 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
         const answer = withPrice && this.statusDue > 0 && Date.now() - this.statusAskedAt < 3000;
         if (answer) this.statusDue--;
         this.statusAt = Date.now();
+        if (!answer) this.streamAt = []; // a change of state: figures after it count anew
         this.onStatus(t.data[0], answer);
       } else if (t.trans === Dc.FILLING_INFO) {
         const f = readFillingInfo(t);
         if (f) {
           this.liters = f.volumeRaw / scale(VOLUME_DECIMALS);
           this.fillInfoAt = Date.now();
+          if (this.fillDue > 0 && this.fillInfoAt - this.fillAskedAt < 3000) this.fillDue--;
+          else this.streamAt = [...this.streamAt.slice(-9), this.fillInfoAt];
           if (this.status === PumpStatus.AUTHORIZED) {
             if (this.litersAtRelease == null) this.litersAtRelease = this.liters;
             else if (this.liters !== this.litersAtRelease) this.countedSinceRelease = true;
@@ -310,6 +346,8 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
         const n = readNozzlePrice(t);
         if (n) {
           this.nozzleOut = n.nozzleOut;
+          this.nozzleSeen = true;
+          this.nozzleAt = Date.now();
           if (n.nozzleOut && this.status === PumpStatus.AUTHORIZED) this.liftedSinceRelease = true;
           const som = Math.round(n.priceRaw / scale(PRICE_DECIMALS));
           if (som > 0) this.priceSom = som;
@@ -323,7 +361,7 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
     }
     const idleNow = this.status === PumpStatus.RESET || this.status === PumpStatus.NOT_PROGRAMMED;
     if (!idleNow) this.nozzleRested = false;
-    else if (!this.nozzleOut) this.nozzleRested = true;
+    else if (this.nozzleSeen && !this.nozzleOut) this.nozzleRested = true;
     this.emitTickIfChanged();
     this.notify();
     this.scheduleReact();
@@ -358,6 +396,7 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
     if (prev === next) return;
     if (next === PumpStatus.FILLING_COMPLETED && prev != null && this.phantomCompleted(prev, answer)) return;
     this.status = next;
+    if (next === PumpStatus.FILLING_COMPLETED) this.endedAt = Date.now();
     if (next === PumpStatus.AUTHORIZED) this.liftedSinceRelease = this.nozzleOut;
     this.log.log(`${this.label}: ${prev == null ? '—' : this.statusName(prev)} → ${this.statusName(next)}`);
     // A fresh release starts a fresh fill: the previous fill's litres are history.
@@ -409,13 +448,27 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
       // Keep the live figures moving even if the pump does not volunteer them.
       if (now - this.fillInfoAt > 600 && now - this.lastFillPollAt > 600) {
         this.lastFillPollAt = now;
-        await this.send([cdCommand(Dcc.RETURN_FILLING_INFO)]);
+        await this.askFill();
       }
       return;
     }
 
     // 3. Nozzle lifted on an idle pump with no ERP order → release it.
     if (this.status === PumpStatus.RESET) {
+      // Position not told yet (a book pump volunteers it only when it changes,
+      // the Real-Tech's first answer after power-up lacks it) → ask both ways:
+      // it comes with the fill info on the former, with the status on the latter.
+      if (!this.nozzleSeen && now - this.lastNozzleAskAt > 1000) {
+        this.lastNozzleAskAt = now;
+        await this.askStatus();
+        await this.askFill();
+        await this.waitFor(() => this.nozzleSeen, 800);
+        if (this.status !== PumpStatus.RESET) return;
+      }
+      if (this.pumping) {
+        this.adoptRunning();
+        return;
+      }
       // The Real-Tech controller does not report a lifted nozzle by itself:
       // the position is in its status answer only (hardware, 2026-12-28).
       if (this.replyStuck && now - this.statusAskedAt > 1000) {
@@ -443,7 +496,7 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
         }
         return;
       }
-      if (AUTO_AUTHORIZE && !this.order && this.nozzleOut && this.nozzleRested && price > 0 && now - this.lastAuthorizeAt > 2000) {
+      if (this.terminalFill && !this.order && this.nozzleOut && this.nozzleRested && price > 0 && now - this.lastAuthorizeAt > 2000) {
         this.lastAuthorizeAt = now;
         // Release on an answer given NOW: the nozzle may be back already, and
         // the first status answer after a connect is also what tells a
@@ -477,7 +530,7 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
     if (this.status === PumpStatus.AUTHORIZED) {
       if (now - this.lastFillPollAt > 1000) {
         this.lastFillPollAt = now;
-        await this.send([cdCommand(Dcc.RETURN_FILLING_INFO)]);
+        await this.askFill();
         if (this.status === PumpStatus.AUTHORIZED && this.countedSinceRelease && this.liters > 0) this.onStatus(PumpStatus.FILLING);
         // The Real-Tech controller tells the nozzle position only in its
         // status answer — ask, or a hung-up nozzle is never noticed.
@@ -490,6 +543,28 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
     //    A release nobody here is waiting for (it landed after its order was
     //    given up, or was made on the pump) is a pult release too.
     if (this.status === PumpStatus.AUTHORIZED && !this.order) this.order = { pult: true, priceLock: price, seenActive: true };
+    if (this.status === PumpStatus.AUTHORIZED && this.order?.pult && !this.terminalFill) {
+      // Locked, and a release nobody ordered stands (given just before the lock,
+      // or landed late): take it back whatever the nozzle does — but never over a
+      // fill that has begun, so only once the litres at release are known and a
+      // reading taken NOW shows them unmoved.
+      if (this.litersAtRelease == null) return;
+      if (this.pumping) {
+        if (now - this.lastHaltAt < 5000) return;
+        this.lastHaltAt = now;
+        if (!(await this.halt())) this.log.error(`${this.label}: running without an ERP order (terminal fills are off) and does not obey STOP — hang up the nozzle`);
+        return; // what it dispensed, if anything, is finalised below at the next pass
+      }
+      const fresh = await this.refresh();
+      if (this.status !== PumpStatus.AUTHORIZED) return;
+      if (this.countedSinceRelease && this.liters > 0) this.onStatus(PumpStatus.FILLING);
+      else if (fresh.status && fresh.fill && (await this.resetPump())) {
+        this.order = null;
+        this.log.log(`${this.label}: terminal fills are off — a release without an ERP order was taken back`);
+        this.emitTickIfChanged();
+      }
+      return;
+    }
     if (this.status === PumpStatus.AUTHORIZED && this.order?.pult) {
       if (this.nozzleOut) this.idleAuthorizedSince = 0;
       else if (!this.idleAuthorizedSince) this.idleAuthorizedSince = now;
@@ -512,7 +587,11 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
         // Nobody will press «Saqlash va Sbros» for a fill the ERP never ordered:
         // finalise it here, so the pump is free and the sale is booked.
         await this.finishFill('pult_initiated');
-      } else if (this.liters <= 0 && this.status === PumpStatus.FILLING_COMPLETED) {
+      } else if (this.liters > 0) {
+        // An ERP fill waits here to be saved — by itself once the nozzle is hung up
+        // (`nozzleHung`), and the Real-Tech controller tells that only when asked.
+        if (this.replyStuck && !this.nozzleHung && now - this.statusAskedAt > 1000) await this.askStatus();
+      } else if (this.status === PumpStatus.FILLING_COMPLETED) {
         // ERP order, nozzle lifted and hung up without dispensing: nothing to
         // sell — clear the pump and void the order. "Nothing dispensed" must be
         // the pump's answer to a question asked NOW: the status block can reach
@@ -610,16 +689,18 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
       // a RESET would wipe it.
       const fresh = await this.refresh();
       if (this.status === PumpStatus.AUTHORIZED && this.countedSinceRelease && this.liters > 0) this.onStatus(PumpStatus.FILLING);
-      if (this.status === PumpStatus.FILLING) {
-        await this.send([cdCommand(Dcc.STOP)]);
-        await this.waitFor(() => this.status !== PumpStatus.FILLING, 3000);
+      if (this.status === PumpStatus.FILLING || this.pumping) {
+        const halted = await this.halt();
         this.emitTickIfChanged();
-        if (this.status === PumpStatus.FILLING) throw new Error('kolonka to‘xtash buyrug‘ini bajarmadi');
-        return;
+        if (!halted) throw new Error('kolonka to‘xtash buyrug‘ini bajarmadi — pistoletni joyiga iling');
+        if (this.liters > 0) return; // stays on the display for «Saqlash va Sbros»
+      } else if (this.status === PumpStatus.AUTHORIZED && (!fresh.status || !fresh.fill)) {
+        throw new Error('kolonka holatini bildirmadi');
       }
-      if (this.status !== PumpStatus.AUTHORIZED) return; // it ended by itself meanwhile
-      if (!fresh.status || !fresh.fill) throw new Error('kolonka holatini bildirmadi');
-      if (!(await this.resetPump())) throw new Error('kolonka ruxsatni bekor qilmadi');
+      // Nothing dispensed: take the release back.
+      if (this.status !== PumpStatus.AUTHORIZED && !this.onDisplay) return;
+      if (this.onDisplay && this.liters > 0) return; // it ended by itself meanwhile
+      if (!(await this.resetPump())) throw new Error('kolonka ruxsatni bekor qilmadi — pistoletni joyiga iling');
       this.order = null;
       this.log.log(`${this.label}: stopped before the fill began — release taken back`);
       this.emitTickIfChanged();
@@ -648,11 +729,9 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
       if (!(await this.refresh()).status) {
         return { ok: false, error: 'the pump did not report its status', hadFill: false };
       }
-      const recovered = this.status === PumpStatus.FILLING;
+      const recovered = this.status === PumpStatus.FILLING || this.pumping;
       if (recovered) {
-        await this.send([cdCommand(Dcc.STOP)]);
-        await this.waitFor(() => this.status !== PumpStatus.FILLING, 3000);
-        if (this.status === PumpStatus.FILLING) return { ok: false, error: 'the pump did not stop', hadFill: false, recovered };
+        if (!(await this.halt())) return { ok: false, error: 'the pump did not stop', hadFill: false, recovered };
       }
       if (this.onDisplay) {
         const reason: CompletionReason = this.order?.pult ? 'pult_initiated' : 'target';
@@ -685,7 +764,7 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
    *  RESET keeps the fill on the display and emits nothing (no sale). */
   private async finishFill(reason: CompletionReason): Promise<SbrosResult> {
     const before = Date.now();
-    if (await this.send([cdCommand(Dcc.RETURN_FILLING_INFO)])) {
+    if (await this.askFill()) {
       await this.waitFor(() => this.fillInfoAt >= before, 1000);
     }
     const liters = round2(this.liters);
@@ -727,7 +806,7 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
     const before = Date.now();
     await this.askStatus();
     const status = await this.waitFor(() => this.statusAt >= before, 1500);
-    await this.send([cdCommand(Dcc.RETURN_FILLING_INFO)]);
+    await this.askFill();
     const fill = await this.waitFor(() => this.fillInfoAt >= before, 1000);
     this.emitTickIfChanged();
     return { status, fill };
@@ -755,6 +834,15 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
     return true;
   }
 
+  /** RETURN_FILLING_INFO, counted — so its answer can be told from the stream of a
+   *  running pump (see `pumping`). */
+  private askFill(): Promise<boolean> {
+    const now = Date.now();
+    this.fillDue = now - this.fillAskedAt > 3000 ? 1 : Math.min(2, this.fillDue + 1);
+    this.fillAskedAt = now;
+    return this.send([cdCommand(Dcc.RETURN_FILLING_INFO)]);
+  }
+
   /** RETURN_STATUS, counted — so its answer can be told from a status the pump
    *  reports by itself (see `replyStuck`). */
   private askStatus(): Promise<boolean> {
@@ -776,6 +864,7 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
 
   private async resetPump(): Promise<boolean> {
     const idle = () => this.status === PumpStatus.RESET || this.status === PumpStatus.NOT_PROGRAMMED;
+    if (this.pumping) return false;
     for (let i = 0; i < 2 && !idle(); i++) {
       await this.send([cdCommand(Dcc.RESET)]);
       // Wait for the ANSWER too, not only for "idle": the first answer after a
@@ -784,7 +873,51 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
       await this.statusAnswer(1500);
       await this.waitFor(idle, 500);
     }
+    // The Real-Tech controller reports "RESET" to a RESET sent while it runs —
+    // and runs on (hardware, 2026-12-29: an ERP Stop with the nozzle out). Idle
+    // is believed only once its stream of fill figures stays silent.
+    if (idle() && this.replyStuck && this.nozzleOut) {
+      this.streamAt = [];
+      await this.waitFor(() => this.pumping, 700);
+      if (this.pumping) {
+        this.adoptRunning();
+        return false;
+      }
+    }
     return idle();
+  }
+
+  /** The pump runs although our picture says idle: follow it as a release, so its
+   *  litres are watched and booked and a Stop goes out as a STOP. */
+  private adoptRunning(): void {
+    this.log.warn(`${this.label}: reported idle but is running — followed as a running release`);
+    this.onStatus(PumpStatus.AUTHORIZED);
+    this.liftedSinceRelease = true;
+    this.emitTickIfChanged();
+    this.scheduleReact();
+  }
+
+  /** STOP a running pump and wait until it really stands still. True = it does;
+   *  the fill is then FILLING_COMPLETED (its litres may be 0). */
+  private async halt(): Promise<boolean> {
+    const live = () => this.status === PumpStatus.FILLING || this.status === PumpStatus.AUTHORIZED;
+    for (let i = 0; i < 2; i++) {
+      await this.send([cdCommand(Dcc.STOP)]);
+      for (const until = Date.now() + 2500; Date.now() < until; ) {
+        await this.waitFor(() => !live(), 250);
+        if (!live()) return true;
+        // Silent without having said "completed": it stands still all the same.
+        if (this.replyStuck && !this.pumping) {
+          await this.refresh(); // the final litres
+          if (this.pumping) continue;
+          if (live()) this.onStatus(PumpStatus.FILLING_COMPLETED);
+          if (!live()) return true;
+          // (a completed never lifted / counted is a phantom — nothing ran)
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   // ── Dose preview (the pump has none) ──────────────────────────────────────
@@ -827,6 +960,20 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
   setLedgerPricePerLiter(somPerLiter: number): void {
     const v = Math.round(somPerLiter);
     if (v > 0) this.ledgerSom = v;
+    this.scheduleReact();
+  }
+
+  /** The row's «Terminaldan quyishga ruxsat», changed on a live column. A running
+   *  fill is left to finish and is booked as always. */
+  setTerminalFill(allowed: boolean): void {
+    const next = AUTO_AUTHORIZE && allowed;
+    if (next === this.terminalFill) return;
+    this.terminalFill = next;
+    // Unlocking must not release a nozzle that is in someone's hand right now:
+    // it has to be hung up and lifted again.
+    if (next && this.nozzleOut) this.nozzleRested = false;
+    this.log.log(`${this.label}: fills without an ERP order are ${next ? 'allowed' : 'OFF'}`);
+    this.emitTickIfChanged();
     this.scheduleReact();
   }
 
@@ -924,6 +1071,10 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
 
   private emitTickIfChanged(): void {
     if (!this.opened) return;
+    if (this.needsOrder !== this.lastNeedsOrder) {
+      this.lastNeedsOrder = this.needsOrder;
+      this.emit('needsOrder', { on: this.lastNeedsOrder });
+    }
     const showing = this.status === PumpStatus.FILLING || this.onDisplay;
     const liters = showing ? round2(this.liters) : 0;
     const price = this.order?.priceLock || this.ledgerSom || this.priceSom || this.seedSom;

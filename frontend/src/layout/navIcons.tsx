@@ -88,6 +88,13 @@ const Tank = make(
     <path d="M9.3 14.2a2.7 2.7 0 0 0 2.7 2.7" />
   </>,
 );
+const Fuel = make(
+  <>
+    <path d="M7 7.5h9l2.5 2.5v9a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V9A1.5 1.5 0 0 1 7 7.5Z" />
+    <path d="M8 7.5v-4h5v4" />
+    <path d="M9 12l6 5M15 12l-6 5" />
+  </>,
+);
 const Statistics = make(
   <>
     <path d="M3.5 21h17" />
@@ -155,6 +162,7 @@ export const NAV_ICONS: Record<string, NavIconDef> = {
   '/requests': { color: '#ec4899', Icon: Requests },
   '/tank': { color: '#3b82f6', Icon: Tank },
   '/statistics': { color: '#d946ef', Icon: Statistics },
+  '/fuel': { color: '#22c55e', Icon: Fuel },
   '/columns': { color: '#fb923c', Icon: Columns },
   '/users': { color: '#38bdf8', Icon: Users },
   '/roles': { color: '#34d399', Icon: Roles },

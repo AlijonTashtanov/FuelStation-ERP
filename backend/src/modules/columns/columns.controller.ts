@@ -1,10 +1,11 @@
-import { Body, Controller, Delete, forwardRef, Get, Inject, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, forwardRef, Get, Inject, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { FuelService } from '../fuel/fuel.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ColumnsService } from './columns.service';
+import type { FuelColumn } from './column.entity';
 import { ColumnsBusService, type PortTarget } from './serial/columns-bus.service';
 import { AutoSbrosService } from './serial/auto-sbros.service';
 import { ButtonModeDto, CreateColumnDto, SbrosDto, StartFillingDto, UpdateColumnDto } from './dto/column.dto';
@@ -63,6 +64,8 @@ export class ColumnsController {
         // false only for a live column whose dongle firmware predates the command (< 0.04)
         buttonModeSupported: buttonModes[c.id]?.supported ?? true,
         pultDose: doses[c.id]?.operatorDose ?? null,
+        // DART, terminalFill off: the nozzle is lifted and no ERP order stands.
+        needsOrder: doses[c.id]?.needsOrder ?? false,
         sumDoseSupported: doses[c.id]?.sumDoseSupported ?? false,
         // v1.5: the pult's 901 (shift litres) — only a device with the capability (hybrid pult bridge);
         // the last value read, null = not read since the last fill / connect (Columns page «Ko'rish»).
@@ -210,6 +213,13 @@ export class ColumnsController {
     return this.bus.testConnection(comPort, portTarget(protocol, deviceAddress));
   }
 
+  /** Benzin ERP: look for DART pumps on a shared port at the addresses NO active row uses. */
+  @Post('scan-dart')
+  @RequirePermissions('columns.write')
+  scanDart(@Body('comPort') comPort: string) {
+    return this.bus.scanDartAddresses(comPort);
+  }
+
   /** Diagnostic HARD RESET by COM port — the edit-modal «Sbros» button. Works on
    *  the selected port (like test-connection), whether or not the column's
    *  persistent driver is open. A pure hardware reset when the port is idle;
@@ -250,9 +260,19 @@ export class ColumnsController {
   @Patch(':id')
   @RequirePermissions('columns.write')
   async update(@Param('id') id: string, @Body() dto: UpdateColumnDto) {
+    // What the open driver was built from. A change of any of these needs a new
+    // driver; anything else (name, tank, the terminal lock) leaves the live one alone.
+    const link = (c: FuelColumn | null) =>
+      JSON.stringify([c?.comPort ?? '', Number(c?.baudRate), Number(c?.deviceAddress), c?.protocol ?? null, c?.fuelTypeId != null ? String(c.fuelTypeId) : null]);
+    const current = await this.svc.get(id);
+    const before = link(current);
+    const next = { ...current, ...Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined)) } as FuelColumn;
+    if (link(next) !== before && this.bus.hasUnfinishedFill(id)) throw new BadRequestException('column_not_idle');
     const updated = await this.svc.update(id, dto);
+    if (!updated.active || link(updated) !== before) await this.bus.closeColumn(id);
     if (updated.active) await this.bus.openColumn(updated);
-    else await this.bus.closeColumn(id);
+    // openColumn leaves a live column as it is — hand it the lock.
+    if (dto.terminalFill !== undefined) this.bus.setTerminalFill(id, updated.terminalFill);
     return updated;
   }
 

@@ -18,6 +18,10 @@
  *               part-way stays resumable and is never touched. A staged split whose fixed
  *               part already covers what the fill books is refused by the dialog
  *               («bo'lish to'liq emas») — the operator settles it, never the station.
+ *   nozzle      (Benzin, owner decision 2026-12-29) a pump that reports its nozzle (DART —
+ *               driver.nozzleHung): an ERP order whose nozzle is back in its holder is over,
+ *               full or cut short, and is saved at the next sweep — whatever the minutes and
+ *               the two switches say. Only an open fill dialog (a fresh hold) defers it.
  *   clock       starts when a sweep first sees the fill qualify; restarts at every `hold()`
  *               (the fill dialog of that column is open: the operator may be switching
  *               card → debt or attaching a client). A reconnect / backend restart builds a
@@ -41,7 +45,9 @@ import { ColumnsBusService } from './columns-bus.service';
 
 /** Same tolerance as the dialog's dose-complete check (the firmware works in 0.01 L steps). */
 const DOSE_COMPLETE_EPSILON_L = 0.005;
-const SWEEP_MS = 5_000;
+const SWEEP_MS = 2_000;
+/** An open fill dialog repeats its hold every 20 s; older than this = the dialog is closed. */
+const HOLD_FRESH_MS = 25_000;
 const RETRY_MS = 30_000;
 const SETTINGS_TTL_MS = 30_000;
 
@@ -146,7 +152,8 @@ export class AutoSbrosService implements OnModuleInit, OnModuleDestroy {
     // the split to the first tender (reanchorSplitToTotal), a tender nobody chose.
     const head = (c.payments ?? []).slice(0, -1).reduce((sum, l) => sum + Math.max(0, Math.round(Number(l.amount) || 0)), 0);
     const splitFits = pult || (c.payments?.length ?? 0) < 2 || head < Math.round(liters * c.pricePerLiter);
-    if (s.minutes < 1 || !qualifies || !splitFits) {
+    const hung = !pult && d.nozzleHung === true;
+    if (!splitFits || !(hung || (s.minutes >= 1 && qualifies))) {
       this.clocks.delete(c.key);
       return;
     }
@@ -158,14 +165,15 @@ export class AutoSbrosService implements OnModuleInit, OnModuleDestroy {
     }
     const heldAt = this.holds.get(c.columnId) ?? 0;
     if (heldAt > clock.since) clock.since = heldAt;
-    if (clock.gaveUp || now - clock.since < s.minutes * 60_000 || now < clock.nextAt) return;
+    if (clock.gaveUp || now < clock.nextAt) return;
+    if (hung ? now - heldAt < HOLD_FRESH_MS : now - clock.since < s.minutes * 60_000) return;
 
     // Last look before anything goes to the pump.
     if (c.bookingInFlight || this.bus.shiftClosing || d.operatorDose?.state === 'entry' || !finishedOnTablo()) return;
 
     const order = pult ? 'pult-dose' : c.fullFill ? 'full' : 'dose';
     try {
-      const r = await this.bus.sbros(c.columnId, undefined, { autoMinutes: s.minutes });
+      const r = await this.bus.sbros(c.columnId, undefined, hung ? {} : { autoMinutes: s.minutes });
       this.clocks.delete(c.key);
       if (!r.hadFill) {
         // The tablo was already clear when our Sbros landed — someone saved it first (a keypad Sbros).
@@ -173,7 +181,7 @@ export class AutoSbrosService implements OnModuleInit, OnModuleDestroy {
         return;
       }
       this.log.log(
-        `column ${c.columnNumber}: auto-Sbros after ${s.minutes} min — ${liters} L saved (${order} order)` +
+        `column ${c.columnNumber}: auto-Sbros ${hung ? 'on nozzle hang-up' : `after ${s.minutes} min`} — ${liters} L saved (${order} order)` +
           (r.recovered ? ' — the pump was running again (keypad Pusk), stopped first' : ''),
       );
       await this.audit
@@ -183,7 +191,7 @@ export class AutoSbrosService implements OnModuleInit, OnModuleDestroy {
           method: 'AUTO',
           path: `/api/columns/${c.columnId}/sbros`,
           durationMs: 0,
-          payload: JSON.stringify({ columnNumber: c.columnNumber, liters, minutes: s.minutes, order, recovered: !!r.recovered }),
+          payload: JSON.stringify({ columnNumber: c.columnNumber, liters, ...(hung ? { nozzleHung: true } : { minutes: s.minutes }), order, recovered: !!r.recovered }),
           resource: 'columns',
           action: 'auto-sbros',
         })

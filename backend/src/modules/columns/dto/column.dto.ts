@@ -29,6 +29,8 @@ export class CreateColumnDto {
   @IsOptional() @IsBoolean() active?: boolean;
   /** 'dart' = Wayne DART (Real-Tech / Bluesky); null = by the port's USB identity. */
   @IsOptional() @IsIn(['dart']) protocol?: 'dart' | null;
+  /** DART: may the pump be used without an ERP order (see FuelColumn.terminalFill). */
+  @IsOptional() @IsBoolean() terminalFill?: boolean;
   // Benzin ERP: the nozzle's dispenser grouping, product and tank.
   @IsOptional() @IsInt() @Min(1) @Max(99) dispenserNumber?: number | null;
   @IsOptional() @IsInt() @Min(1) @Max(16) nozzleNumber?: number | null;
@@ -54,6 +56,8 @@ export class UpdateColumnDto {
   @IsOptional() @IsBoolean() active?: boolean;
   @IsOptional() @IsString() deactivationReason?: string;
   @IsOptional() @IsIn(['dart']) protocol?: 'dart' | null;
+  /** DART: may the pump be used without an ERP order (see FuelColumn.terminalFill). */
+  @IsOptional() @IsBoolean() terminalFill?: boolean;
   @IsOptional() @IsInt() @Min(1) @Max(99) dispenserNumber?: number | null;
   @IsOptional() @IsInt() @Min(1) @Max(16) nozzleNumber?: number | null;
   @IsOptional() @IsString() fuelTypeId?: string | null;

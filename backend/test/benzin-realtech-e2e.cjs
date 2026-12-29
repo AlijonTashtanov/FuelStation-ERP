@@ -99,6 +99,11 @@ const snapPrice = (arr, code) => (arr ?? []).find((p) => p.fuelCode === code);
   }, 40000, 1000);
   check('both nozzles connected', !!connected, JSON.stringify((await columns()).map((c) => [c.number, c.connected, c.status])));
 
+  // A third pump on the same line, not set up yet: found by the scan, the two in use are not asked.
+  const scan = await api('POST', '/columns/scan-dart', { comPort: PORT });
+  const addrs = (scan.body?.found ?? []).map((f) => f.address);
+  check('the scan finds the pumps nobody has set up and skips the ones in use', scan.status === 201 && JSON.stringify(scan.body?.used) === '[1,2]' && addrs.includes(3) && !addrs.includes(1) && !addrs.includes(2) && !addrs.includes(20), JSON.stringify(scan.body));
+
   // The pumps woke up with 13000 in them; the ERP says 12000 / 13500.
   const priced = await waitFor(async () => (await pumpPrice(1)) === 12000 && (await pumpPrice(2)) === 13500, 40000, 1000);
   check('the pumps were brought to the ERP prices without anyone pressing a button (12000 / 13500)', !!priced,
@@ -131,9 +136,12 @@ const snapPrice = (arr, code) => (arr ?? []).find((p) => p.fuelCode === code);
       return c && Number(c.liveLiters) >= expectLiters - 0.001 && c.status !== 'filling' ? c : null;
     }, 60000, 400);
     if (!done) return { err: `fill did not finish: ${JSON.stringify(await column(col.id))}` };
-    await sleep(1500); // let the fake customer hang the nozzle up
-    const sb = await api('POST', `/columns/${col.id}/sbros`, { paymentMethod: 'cash' });
-    if (sb.status >= 300) return { err: `sbros ${sb.status} ${JSON.stringify(sb.body)}` };
+    // Nobody presses Sbros: the fake customer hangs the nozzle up and the station saves.
+    const saved = await waitFor(async () => {
+      const c = await column(col.id);
+      return c && c.status !== 'filling' && !(Number(c.liveLiters) > 0) && c.orderLiters == null ? c : null;
+    }, 15000, 400);
+    if (!saved) return { err: `not saved on hang-up: ${JSON.stringify(await column(col.id)).slice(0, 300)}` };
     return { ok: true, live };
   }
 
@@ -294,8 +302,36 @@ const snapPrice = (arr, code) => (arr ?? []).find((p) => p.fuelCode === code);
   check('AI-92 price → 12000 again, accepted by the pump', priceBack.status === 201 && priceBack.body?.hardware?.[0]?.ok === true &&
     !!(await waitFor(async () => (await pumpPrice(1)) === 12000, 15000, 500)), JSON.stringify(priceBack.body).slice(0, 300));
   await sleep(6000);
+  // Statistics: the 902 span of a column counts its FIRST fill too (it starts before
+  // that sale's reading), so a day with no gaps shows the litres that were sold.
+  const d0 = new Date(Date.now() - 86400000).toISOString();
+  const rank = (await api('GET', `/statistics/columns?from=${encodeURIComponent(d0)}&to=${encodeURIComponent(new Date(Date.now() + 60000).toISOString())}`)).body;
+  check('statistics: litres by the 902 equal the litres sold, per nozzle', Array.isArray(rank) && rank.length > 0 && rank.every((x) => near(x.dispensed, x.liters)), JSON.stringify(rank));
   check('five sales in all, none "lost"', (await sales()).length === 5 && !(await sales()).some((x) => x.reason === 'lost'),
     JSON.stringify((await sales()).map((x) => [x.columnNumber, x.liters, x.reason])));
+
+  // ── «Terminaldan quyishga ruxsat» off on nozzle 1 (a price ending in 77 sends the fake attendant) ──
+  const lock = await api('PATCH', `/columns/${n1.body.id}`, { terminalFill: false });
+  check('terminal fills switched off for nozzle 1 only', lock.status === 200 && (await column(n1.body.id)).terminalFill === false && (await column(n2.body.id)).terminalFill === true, JSON.stringify(lock.body).slice(0, 200));
+  check('…and the save left the pump connected', (await column(n1.body.id)).connected === true && (await pumpPrice(1)) != null);
+  const p77 = await api('POST', `/fuel/types/${ai92.body.id}/price`, { pricePerLiter: 12077 });
+  check('…so the next price goes straight to it', p77.body?.hardware?.[0]?.ok === true, JSON.stringify(p77.body?.hardware));
+  const asks = await waitFor(async () => { const c = await column(n1.body.id); return c.needsOrder ? c : null; }, 9000, 300);
+  check('a nozzle lifted without an order: the card asks for an ERP order', !!asks && asks.status !== 'filling');
+  const calm = await waitFor(async () => { const c = await column(n1.body.id); return c.needsOrder ? null : c; }, 14000, 300);
+  check('…gone once it is hung up, nothing sold', !!calm && (await sales()).length === 5, `count=${(await sales()).length}`);
+  const fl = await fill(n1.body, { litersTarget: 2 }, 2);
+  check('an ERP order still runs on the locked nozzle', !!fl.ok, fl.err);
+  const six = await waitFor(async () => { const l = await sales(); return l.length === 6 ? l : null; }, 15000, 500);
+  check('…and is booked at 12077', !!six && six.some((x) => Number(x.liters) === 2 && Number(x.pricePerLiter) === 12077 && x.reason === 'pos'));
+  check('until now a terminal fill was booked as card', (await sales()).some((x) => Number(x.liters) === 5 && x.reason === 'trk' && x.paymentMethod === 'card'));
+  const badPay = await api('PATCH', '/settings', { defaultPaymentMethod: 'debt' });
+  const setPay = await api('PATCH', '/settings', { defaultPaymentMethod: 'humo' });
+  check('default tender → humo (debt is refused), told to the fill dialog', badPay.status === 400 && setPay.status === 200 && (await api('GET', '/settings/layout')).body?.defaultPaymentMethod === 'humo');
+  await api('PATCH', `/columns/${n1.body.id}`, { terminalFill: true });
+  await api('POST', `/fuel/types/${ai92.body.id}/price`, { pricePerLiter: 12177 });
+  const seven = await waitFor(async () => { const l = await sales(); return l.length === 7 ? l : null; }, 60000, 700);
+  check('switched on again: the attendant fills 5 L from the terminal, booked as humo', !!seven && seven.some((x) => Number(x.liters) === 5 && Number(x.pricePerLiter) === 12177 && x.paymentMethod === 'humo'), JSON.stringify((await sales()).slice(0, 1)));
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

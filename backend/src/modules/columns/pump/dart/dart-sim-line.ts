@@ -53,6 +53,9 @@ export class FakeDartPump {
   /** Bench mode: play the customer — lift the nozzle shortly after an ERP
    *  release that carries a preset, hang it up once the preset is reached. */
   autoCustomer = false;
+  /** Real-Tech after power-up: the first status answer is a lone 05, with no nozzle
+   *  position in it (captured 2026-12-29). Reset once given. */
+  bareFirstAnswer = false;
   /** ACK a block it cannot read (wrong CRC / CRC variant) — and then do
    *  nothing with it, as the real Real-Tech (Bluesky) controller does. */
   acksAnyCrc = false;
@@ -72,6 +75,10 @@ export class FakeDartPump {
    *  - never reports a lifted / hung-up nozzle by itself (the position is in
    *    its status answer only) and never says "filling": it stays "released"
    *    and its fill figures move;
+   *  - released with the nozzle out it streams its fill figures unasked, litres
+   *    moving or not; a RESET sent then is answered "01" and it RUNS ON until
+   *    STOP or the nozzle is hung up (hardware 2026-12-29; its obedience to STOP
+   *    is assumed — see `ignoresStop`);
    *  - the first totals request is followed by a nozzle out/in pair nobody made.
    */
   realTech = false;
@@ -79,6 +86,10 @@ export class FakeDartPump {
    *  lift the nozzle 1.5 s later, take `pultCl` and hang up — a fill nobody
    *  ordered in the ERP, for the end-to-end test (which has no hands). */
   simAttendant = false;
+  /** The customer holds the nozzle out with the trigger closed: runs at 0 L. */
+  holdTrigger = false;
+  /** Bench: a controller that ACKs STOP and runs on. */
+  ignoresStop = false;
   pultCl = 5000;
   private pultTargetCl: number | null = null;
   private totalsAsked = false;
@@ -144,6 +155,10 @@ export class FakeDartPump {
           if (this.status !== PumpStatus.RESET || this.nozzleOut) return;
           this.pultTargetCl = this.pultCl;
           this.liftNozzle();
+          // Never released (a locked pump) → the attendant gives up and hangs up.
+          setTimeout(() => {
+            if (this.status === PumpStatus.RESET && this.nozzleOut) this.hangNozzle();
+          }, 9000).unref?.();
         }, 1500).unref?.();
       }
       if (this.status === PumpStatus.NOT_PROGRAMMED && this.priceRaw > 0) this.setStatus(PumpStatus.RESET);
@@ -164,14 +179,17 @@ export class FakeDartPump {
         );
       }
     } else if (t.trans === Cd.COMMAND && this.realTech && t.data[0] === Dcc.RETURN_STATUS) {
-      this.queue({ trans: Dc.STATUS, data: Buffer.from([PumpStatus.FILLING_COMPLETED]) }, this.dc3());
+      const status = { trans: Dc.STATUS, data: Buffer.from([PumpStatus.FILLING_COMPLETED]) };
+      if (this.bareFirstAnswer) this.queue(status);
+      else this.queue(status, this.dc3());
+      this.bareFirstAnswer = false;
     } else if (t.trans === Cd.COMMAND && this.realTech && t.data[0] === Dcc.RETURN_FILLING_INFO) {
       this.queue(this.dc2());
     } else if (t.trans === Cd.COMMAND && this.realTech && t.data[0] === Dcc.RESET) {
       if (this.status !== PumpStatus.FILLING) {
         this.presetCl = null;
         this.setStatus(PumpStatus.RESET);
-      }
+      } else this.queue({ trans: Dc.STATUS, data: Buffer.from([PumpStatus.RESET]) });
     } else if (t.trans === Cd.COMMAND) {
       const dcc = t.data[0];
       if (dcc === Dcc.RETURN_STATUS) this.queue(this.dc1());
@@ -183,7 +201,7 @@ export class FakeDartPump {
           if (this.nozzleOut) this.startFlow();
         } else this.queue(this.dc1());
       } else if (dcc === Dcc.STOP) {
-        if (this.status === PumpStatus.FILLING) this.endFill(PumpStatus.FILLING_COMPLETED);
+        if (this.status === PumpStatus.FILLING && !this.ignoresStop) this.endFill(PumpStatus.FILLING_COMPLETED);
       } else if (dcc === Dcc.RESET) {
         const held = this.status === PumpStatus.FILLING_COMPLETED || this.status === PumpStatus.AUTHORIZED;
         if (held || (this.status === PumpStatus.MAX_REACHED && !this.nozzleOut)) {
@@ -199,7 +217,7 @@ export class FakeDartPump {
     if (this.realTech) this.volumeCl = 0;
     this.setStatus(PumpStatus.FILLING);
     this.flow = setInterval(() => {
-      this.volumeCl += this.clPerTick;
+      if (!this.holdTrigger) this.volumeCl += this.clPerTick;
       if (this.presetCl != null && this.volumeCl >= this.presetCl) {
         this.volumeCl = this.presetCl;
         // The Real-Tech controller has no "max reached": the preset ends the fill.
@@ -234,7 +252,8 @@ export class FakeDartPump {
     } else if (s === PumpStatus.MAX_REACHED) {
       setTimeout(() => this.status === PumpStatus.MAX_REACHED && this.hangNozzle(), 400).unref?.();
     } else if (s === PumpStatus.FILLING_COMPLETED && this.realTech && this.nozzleOut) {
-      setTimeout(() => this.nozzleOut && this.hangNozzle(), 400).unref?.();
+      // …and slow to hang up: the driver must keep asking for the nozzle.
+      setTimeout(() => this.nozzleOut && this.hangNozzle(), 3000).unref?.();
     }
   }
 

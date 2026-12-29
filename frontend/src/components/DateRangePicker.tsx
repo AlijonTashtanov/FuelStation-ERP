@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Popover } from '@radix-ui/themes';
+import { fmtMonthYear, weekdayNames } from '@/utils/format';
 
 export interface DateRange {
   from: string; // canonical "YYYY-MM-DD HH:mm:ss"
@@ -142,7 +143,6 @@ export default function DateRangePicker({
   min?: string | null;
 }) {
   const { t, i18n } = useTranslation();
-  const locale = i18n.language === 'ru' ? 'ru' : 'uz';
   const active = detectPreset(value, min);
   const minDay = min ? dOnly(parseLocal(min)) : null;
   const presets: { key: DateRangePreset; label: string }[] = [
@@ -182,13 +182,10 @@ export default function DateRangePicker({
   const timeSuffix = fromTime !== '00:00' || toTime !== '23:59' ? ` · ${fromTime}–${toTime}` : '';
   const label = (sameDay(from, to) ? fmtYmd(from) : `${fmtYmd(from)} – ${fmtYmd(to)}`) + timeSuffix;
   const monthTitle = useMemo(
-    () => new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(month),
-    [locale, month],
+    () => fmtMonthYear(month, i18n.language),
+    [i18n.language, month],
   );
-  const weekdays = useMemo(() => {
-    const wd = new Intl.DateTimeFormat(locale, { weekday: 'short' });
-    return Array.from({ length: 7 }, (_, i) => wd.format(new Date(2024, 0, 1 + i))); // Mon-first
-  }, [locale]);
+  const weekdays = useMemo(() => weekdayNames(i18n.language), [i18n.language]); // Mon-first
 
   // 6-week grid (Monday-first) covering the displayed month.
   const days = useMemo(() => {

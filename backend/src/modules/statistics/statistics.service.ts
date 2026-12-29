@@ -214,7 +214,8 @@ export class StatisticsService {
 
   /** Top columns by liters, with the 902 (lifetime counter) delta dispensed in
    *  the window. `dispensed` is the physical volume the pult metered — the last
-   *  902 reading in the window minus the last reading BEFORE it — independent of
+   *  902 reading in the window minus the last reading BEFORE it (a column with no
+   *  earlier sale: its first fill's reading less that fill) — independent of
    *  the recorded sales liters (mirrors the CEO panel's per-column 902 chart). */
   async columnsRanking(opts: { from: Date; to: Date; shiftId?: string }) {
     const qb = this.sales
@@ -229,7 +230,8 @@ export class StatisticsService {
       .addSelect(`COALESCE(${this.exclusions.sumNotExcluded('s', 's.liters')},0)`, 'liters')
       .addSelect(`COALESCE(${this.exclusions.sumNotExcluded('s', 's.amount')},0)`, 'amount')
       .addSelect(this.exclusions.countNotExcluded('s'), 'count')
-      .addSelect('MIN(s.lifetimeCounterL)', 'minC')
+      // A sale's 902 is read AFTER its fill: the bare MIN would drop the first fill.
+      .addSelect('MIN(s.lifetimeCounterL - s.liters)', 'minC')
       .addSelect('MAX(s.lifetimeCounterL)', 'maxC')
       .where('s.deletedAt IS NULL')
       .andWhere('s.soldAt BETWEEN :from AND :to', opts)

@@ -82,7 +82,13 @@ export class StationTokenGuard implements CanActivate {
     const fillial = await runWithTenant(tenantDb, async () => {
       const repo = await this.tdb.repo(Fillial);
       return repo.findOne({ where: { code: fillialCode } });
-    }).catch(() => null);
+    }).catch((e: any) => {
+      // The token was right: a lookup that THROWS is a fault of this server (e.g. the
+      // tenant DB opened while dist/ was being rebuilt, 2026-12-29), not an unknown
+      // branch. Say so in the log, or the station's 401 looks like a bad token.
+      this.log.error(`branch lookup failed for ${tenantCode}/${fillialCode}: ${e?.message ?? e}`);
+      return null;
+    });
     if (!fillial) throw new UnauthorizedException('no such branch');
 
     const principal: StationPrincipal = {

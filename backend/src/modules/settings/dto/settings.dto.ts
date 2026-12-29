@@ -12,6 +12,8 @@ import {
   Min,
 } from 'class-validator';
 
+import { DEFAULT_PAYMENT_METHODS, type DefaultPaymentMethod } from '../settings.entity';
+
 /** Defaults served when a branch hasn't customised its quick-fill presets. */
 export const DEFAULT_FAST_LITERS = [5, 10, 20, 30, 50];
 export const DEFAULT_FAST_AMOUNTS = [50000, 100000, 150000, 200000, 300000];
@@ -53,6 +55,8 @@ export class UpdateSettingsDto {
   @IsOptional() @IsBoolean() autoSbrosDose?: boolean;
   /** Sum order: round a 0.01 L remainder UP, not down — see Settings.sumRoundUp. */
   @IsOptional() @IsBoolean() sumRoundUp?: boolean;
+  /** Tender of a fill nobody chose one for — see Settings.defaultPaymentMethod. */
+  @IsOptional() @IsIn([...DEFAULT_PAYMENT_METHODS]) defaultPaymentMethod?: DefaultPaymentMethod;
   @IsOptional() @IsArray() @ArrayMaxSize(5) @IsNumber({}, { each: true }) @Min(0, { each: true })
   fastLiters?: number[];
   @IsOptional() @IsArray() @ArrayMaxSize(5) @IsNumber({}, { each: true }) @Min(0, { each: true })

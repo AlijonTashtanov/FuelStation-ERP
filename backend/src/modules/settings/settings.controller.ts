@@ -70,6 +70,8 @@ export class SettingsController {
       // Sum order rounds a 0.01 L remainder UP (Settings.sumRoundUp) — the fill
       // dialog applies it; null/undefined on an un-migrated row → off.
       sumRoundUp: s.sumRoundUp === true,
+      // Preselected tender of the fill dialog.
+      defaultPaymentMethod: s.defaultPaymentMethod || 'card',
     };
   }
 

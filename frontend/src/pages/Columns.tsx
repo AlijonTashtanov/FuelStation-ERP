@@ -23,6 +23,7 @@ interface Column {
   fuelTypeId?: string | null; tankId?: string | null;
   fuelCode?: string | null; fuelColor?: string | null;
   active: boolean; deactivationReason?: string | null;
+  terminalFill?: boolean;
   connected: boolean; status: 'idle'|'filling'|'paused'|'error';
   /** Pult 902 baseline (lifetime L) — decimal, arrives as a string. */
   lastLifetimeCounterL?: string | number | null;
@@ -94,6 +95,7 @@ export default function Columns() {
   const [deactivate, setDeactivate] = useState<Column | null>(null);
   const [reason, setReason] = useState('');
   const [testing, setTesting] = useState(false);
+  const [finding, setFinding] = useState(false);
   // Pult 902 (lifetime L) captured by the last "test connection" in this modal.
   // Shown to the operator and saved to the column's lastLifetimeCounterL baseline.
   const [testedLifetime, setTestedLifetime] = useState<number | null>(null);
@@ -295,7 +297,7 @@ export default function Columns() {
       // Pump protocol: null = by the port's USB identity; 'dart' = Wayne DART,
       // where deviceAddress is the nozzle's own address on the shared port.
       protocol: form.protocol ?? null,
-      ...(form.protocol === 'dart' ? { deviceAddress: Number(form.deviceAddress) || 1 } : {}),
+      ...(form.protocol === 'dart' ? { deviceAddress: Number(form.deviceAddress) || 1, terminalFill: form.terminalFill !== false } : {}),
       dispenserNumber: Number(form.dispenserNumber) > 0 ? Number(form.dispenserNumber) : null,
       nozzleNumber: Number(form.nozzleNumber) > 0 ? Number(form.nozzleNumber) : null,
       fuelTypeId: form.fuelTypeId != null ? String(form.fuelTypeId) : null,
@@ -326,8 +328,53 @@ export default function Columns() {
     toast.info(t('common.scanPorts'), t('common.scanResult', { count: res.data?.length ?? 0 }));
   };
 
+  // Benzin ERP: DART addresses other ACTIVE rows hold on a port → the row's number.
+  const dartUsed = (port?: string) =>
+    new Map(
+      list
+        .filter((c) => c.id !== editId && c.active && c.protocol === 'dart' && c.comPort && c.comPort.toUpperCase() === port?.toUpperCase())
+        .map((c) => [Number(c.deviceAddress), c.number] as const),
+    );
+  const freeDartAddress = (port?: string) => {
+    const used = dartUsed(port);
+    for (let n = 1; n <= 32; n++) if (!used.has(n)) return n;
+    return 1;
+  };
+
+  // Ask every address nobody uses; put the first pump that answers into the form.
+  const findDart = async () => {
+    if (!form.comPort) return;
+    setFinding(true);
+    setTestedLifetime(null);
+    try {
+      const r = await api.post('/columns/scan-dart', { comPort: form.comPort }).then((x) => x.data);
+      const found: { address: number; lifetimeLiters: number | null }[] = r.found ?? [];
+      if (found.length === 0) {
+        toast.error(t('fuel.dartFindNone'), t('fuel.dartFindNoneHint', { used: (r.used ?? []).join(', ') || '—' }));
+        return;
+      }
+      setForm((f: any) => ({ ...f, deviceAddress: found[0].address }));
+      setTestedLifetime(found[0].lifetimeLiters);
+      toast.success(
+        t('fuel.dartFound', { a: found[0].address }),
+        found.length > 1 ? t('fuel.dartFoundMore', { list: found.slice(1).map((x) => x.address).join(', ') }) : undefined,
+      );
+    } catch (e: any) {
+      toastApiError(e, t('common.error'));
+    } finally {
+      setFinding(false);
+    }
+  };
+
   const doTest = async () => {
     if (!form.comPort) return;
+    // Another nozzle's address would answer as THAT pump and pass for the new one.
+    const owner = form.protocol === 'dart' ? dartUsed(form.comPort).get(Number(form.deviceAddress) || 1) : undefined;
+    if (owner !== undefined) {
+      setTestedLifetime(null);
+      toast.error(t('fuel.dartAddressTaken', { a: Number(form.deviceAddress) || 1, n: owner }), t('fuel.dartAddressTakenHint'));
+      return;
+    }
     setTesting(true);
     try {
       const r = await api
@@ -618,7 +665,9 @@ export default function Columns() {
                       : '—'}
                   </td>
                   <td>{c.connected ? <Badge color="green">●</Badge> : <Badge color="gray">○</Badge>}</td>
-                  <td><Badge>{c.status}</Badge></td>
+                  <td><Badge>{t(`dashboard.${c.status}`, { defaultValue: c.status })}</Badge>
+                    {c.protocol === 'dart' && c.terminalFill === false && <Badge color="orange" ml="1">{t('fuel.terminalLocked')}</Badge>}
+                  </td>
                   <td>
                     {hasPerm('columns.write') ? (
                       <Switch checked={c.active} onCheckedChange={() => toggleActive(c)} />
@@ -707,7 +756,16 @@ export default function Columns() {
                 <Select.Root
                   size="3"
                   value={form.protocol ?? '__auto'}
-                  onValueChange={(v) => setForm({ ...form, protocol: v === '__auto' ? null : v })}
+                  onValueChange={(v) => {
+                    setTestedLifetime(null);
+                    setForm({
+                      ...form,
+                      protocol: v === '__auto' ? null : v,
+                      ...(v === 'dart' && dartUsed(form.comPort).has(Number(form.deviceAddress) || 1)
+                        ? { deviceAddress: freeDartAddress(form.comPort) }
+                        : {}),
+                    });
+                  }}
                 >
                   <Select.Trigger style={{ width: '100%' }} />
                   <Select.Content>
@@ -720,11 +778,25 @@ export default function Columns() {
                 <div className="azs-form-field">
                   <label className="azs-form-label">{t('fuel.dartAddress')}</label>
                   <NumberField size="3" nonNegative value={form.deviceAddress ?? 1}
-                    onChange={(deviceAddress) => setForm({ ...form, deviceAddress })} />
+                    onChange={(deviceAddress) => { setForm({ ...form, deviceAddress }); setTestedLifetime(null); }} />
                 </div>
               )}
             </Grid>
-            {form.protocol === 'dart' && <span className="azs-form-hint">{t('fuel.dartHint')}</span>}
+            {form.protocol === 'dart' && (
+              <Flex direction="column" gap="2" align="start">
+                <span className="azs-form-hint">{t('fuel.dartHint')}</span>
+                <Button variant="soft" type="button" onClick={findDart} disabled={finding || testing || sbrosing || !form.comPort}>
+                  {finding ? t('fuel.dartFinding') : t('fuel.dartFind')}
+                </Button>
+                <Text as="label" size="3" weight="medium">
+                  <Flex gap="2" align="center">
+                    <Switch checked={form.terminalFill !== false} onCheckedChange={(terminalFill) => setForm({ ...form, terminalFill })} />
+                    {t('fuel.terminalFill')}
+                  </Flex>
+                </Text>
+                <span className="azs-form-hint">{t('fuel.terminalFillHint')}</span>
+              </Flex>
+            )}
             {/* Benzin ERP: which dispenser this nozzle hangs on, what it sells, and
                 which tank it draws from. A tank is offered only for its own product. */}
             <Grid columns="2" gap="3">
@@ -805,7 +877,13 @@ export default function Columns() {
                       return;
                     }
                   }
-                  setForm({ ...form, comPort: v === '__none' ? '' : v });
+                  setForm({
+                    ...form,
+                    comPort: v === '__none' ? '' : v,
+                    ...(form.protocol === 'dart' && dartUsed(v).has(Number(form.deviceAddress) || 1)
+                      ? { deviceAddress: freeDartAddress(v) }
+                      : {}),
+                  });
                   setTestedLifetime(null); // 902 belongs to a specific port
                 }}
               >
@@ -819,7 +897,7 @@ export default function Columns() {
                   ))}
                 </Select.Content>
               </Select.Root>
-              <span className="azs-form-hint">Techno-UZSG-01 (USB↔COM, 9600 8-N-1)</span>
+              <span className="azs-form-hint">{form.protocol === 'dart' ? 'Wayne DART (RS-485, 9600 8-O-1)' : 'Techno-UZSG-01 (USB↔COM, 9600 8-N-1)'}</span>
             </div>
             {testedLifetime != null && (
               <Flex justify="between" align="center">
@@ -859,7 +937,7 @@ export default function Columns() {
 
           <div className="azs-form-foot" style={{ justifyContent: 'space-between' }}>
             <Flex gap="2" align="center">
-              <Button variant="soft" color="blue" type="button" onClick={doTest} disabled={testing || sbrosing || !form.comPort}>
+              <Button variant="soft" color="blue" type="button" onClick={doTest} disabled={testing || finding || sbrosing || !form.comPort}>
                 {testing ? '…' : t('common.testConnBtn')}
               </Button>
               <Button
