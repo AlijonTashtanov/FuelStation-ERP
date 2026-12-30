@@ -267,7 +267,7 @@ export default function Columns() {
   const open = (c?: Column) => {
     setEditId(c?.id ?? null);
     setForm(
-      c ?? { number: list.length + 1, name: '', comPort: '', baudRate: 9600, deviceAddress: 1, active: true },
+      c ?? { number: list.length + 1, name: '', comPort: '', baudRate: 9600, deviceAddress: 1, active: true, protocol: 'dart' },
     );
     setTestedLifetime(null);
     setSbrosConfirm(false);
@@ -294,8 +294,8 @@ export default function Columns() {
     };
     // Benzin ERP: the nozzle's dispenser grouping, product and tank. null clears.
     const fuel = {
-      // Pump protocol: null = by the port's USB identity; 'dart' = Wayne DART,
-      // where deviceAddress is the nozzle's own address on the shared port.
+      // Pump protocol: 'dart' = Wayne DART, where deviceAddress is the nozzle's own
+      // address on the shared port; null = not set (only a demo tenant's virtual pump runs).
       protocol: form.protocol ?? null,
       ...(form.protocol === 'dart' ? { deviceAddress: Number(form.deviceAddress) || 1, terminalFill: form.terminalFill !== false } : {}),
       dispenserNumber: Number(form.dispenserNumber) > 0 ? Number(form.dispenserNumber) : null,
@@ -897,7 +897,7 @@ export default function Columns() {
                   ))}
                 </Select.Content>
               </Select.Root>
-              <span className="azs-form-hint">{form.protocol === 'dart' ? 'Wayne DART (RS-485, 9600 8-O-1)' : 'Techno-UZSG-01 (USB↔COM, 9600 8-N-1)'}</span>
+              {form.protocol === 'dart' && <span className="azs-form-hint">Wayne DART (RS-485, 9600 8-O-1)</span>}
             </div>
             {testedLifetime != null && (
               <Flex justify="between" align="center">

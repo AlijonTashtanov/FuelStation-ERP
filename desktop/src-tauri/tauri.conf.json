@@ -34,7 +34,7 @@
     "active": true,
     "targets": ["nsis"],
     "createUpdaterArtifacts": true,
-    "resources": ["resources/azs-edge.exe", "resources/dongle-fw/"],
+    "resources": ["resources/azs-edge.exe"],
     "windows": {
       "nsis": {
         "installMode": "currentUser"

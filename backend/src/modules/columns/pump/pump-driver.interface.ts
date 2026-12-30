@@ -22,7 +22,6 @@ import type {
   ShiftCounterResetResult,
   TestResult,
 } from './pump-events';
-import type { TransportFactory } from './transport/transport';
 
 /** Immutable identity of a pump session (v1 `TrkSession`). */
 export interface PumpSession {
@@ -34,16 +33,14 @@ export interface PumpSession {
   columnNumber?: number;
   /** Benzin ERP: which pump protocol the row is configured for. 'dart' = Wayne
    *  DART on a plain RS-485 adapter (Real-Tech / Bluesky dispensers) — several
-   *  rows may then share one port, each with its own `address`. Omitted = the
-   *  USB identity of the port decides (board / MA112), as in the LPG edition. */
+   *  rows may then share one port, each with its own `address`. Omitted = no
+   *  driver: the column fails closed (pump-driver.factory.ts). */
   protocol?: 'dart' | null;
   /** Nozzle number within the pump address (DART: 1 unless the controller
    *  puts several nozzles behind one address). */
   nozzle?: number | null;
   /** DART: false = release the pump on an ERP order only (FuelColumn.terminalFill). */
   terminalFill?: boolean;
-  /** Optional transport override (remote agent). Omitted → a local port. */
-  transportFactory?: TransportFactory;
   /** Set for a simulated (demo) tenant's column: the factory returns the
    *  in-memory SimulatedPumpDriver — no port, no protocol. */
   simulated?: { litersPerSecond: number; initialLifetimeL: number };

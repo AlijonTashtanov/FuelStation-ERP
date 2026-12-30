@@ -30,14 +30,6 @@ if ($rc -ne 0) { throw "npm run build:exe failed (exit $rc)" }
 Write-Host "[3/4] copy sidecar into Tauri resources" -ForegroundColor Cyan
 New-Item -ItemType Directory -Force -Path "$here\src-tauri\resources" | Out-Null
 Copy-Item "$root\backend\dist-exe\azs-edge.exe" "$here\src-tauri\resources\azs-edge.exe" -Force
-# Board firmware images (protocol v1.6): every .pbfw in desktop\dongle-fw\ ships under resources\dongle-fw\,
-# next to the exe; the backend stages them on the boards after the OTA (see desktop\dongle-fw\README.md).
-New-Item -ItemType Directory -Force -Path "$here\src-tauri\resources\dongle-fw" | Out-Null
-Get-ChildItem "$here\src-tauri\resources\dongle-fw" -File | Remove-Item -Force
-Copy-Item "$here\dongle-fw\README.md" "$here\src-tauri\resources\dongle-fw\README.md" -Force
-$pbfw = Get-ChildItem "$here\dongle-fw" -Filter *.pbfw -ErrorAction SilentlyContinue
-foreach ($f in $pbfw) { Copy-Item $f.FullName "$here\src-tauri\resources\dongle-fw\$($f.Name)" -Force }
-Write-Host ("  board firmware images: " + $(if ($pbfw) { ($pbfw | ForEach-Object { $_.Name }) -join ", " } else { "none" })) -ForegroundColor DarkGray
 
 if ($Icon) {
     Write-Host "[icon] regenerate from frontend\public\azs-mark.svg" -ForegroundColor Cyan

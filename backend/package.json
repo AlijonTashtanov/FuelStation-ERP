@@ -7,7 +7,6 @@
   "scripts": {
     "build": "nest build",
     "build:obfuscate": "nest build && node scripts/obfuscate.js",
-    "build:native": "cd native/uzsg1 && node-gyp rebuild",
     "format": "prettier --write \"src/**/*.ts\"",
     "start": "nest start",
     "start:dev": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && nest start --watch",
@@ -69,7 +68,6 @@
     "assets": [
       "../node_modules/better-sqlite3-multiple-ciphers/build/Release/*.node",
       "../node_modules/@serialport/bindings-cpp/prebuilds/win32-x64/*.node",
-      "native/uzsg1/build/Release/*.node",
       "../frontend/dist/**/*"
     ]
   },

@@ -3,11 +3,9 @@ import { In, IsNull } from 'typeorm';
 import { FuelColumn } from '../column.entity';
 import { ColumnDeviceEvent } from '../column-device-event.entity';
 import { TenantDb } from '../../../common/tenant/tenant-db';
-import { runWithTenant, currentTenantDb } from '../../../common/tenant/tenant-context';
+import { runWithTenant } from '../../../common/tenant/tenant-context';
 import { createPumpDriver, type ButtonMode, type IPumpDriver, type OperatorDose, type SetPriceResult } from '../pump';
 import { CODE_NAMES, StatusCode } from '../pump/status-codes';
-import { DonglePumpDriver, fwVersionText, type DongleInfo } from '../pump/dongle/dongle-pump-driver';
-import type { FwStatus, FwUpdateProgress, FwUpdateResult } from '../pump/pump-events';
 import { RealtimeGateway } from '../../realtime/realtime.gateway';
 import { SettingsService } from '../../settings/settings.service';
 import { DEFAULT_PAYMENT_METHODS, type DefaultPaymentMethod } from '../../settings/settings.entity';
@@ -15,12 +13,9 @@ import { FuelService } from '../../fuel/fuel.service';
 import { SalesService } from '../../sales/sales.service';
 import type { PaymentLine } from '../../sales/sale.entity';
 import { ShiftsService } from '../../shifts/shifts.service';
-import { AgentBridgeService } from '../../agent-bridge/agent-bridge.service';
 import { LicenseService } from '../../license/license.service';
 import { AlertsService } from '../../alerts/alerts.service';
-import { RemoteSerialDriver } from './remote-serial-driver';
 import { effectiveFillialId, runWithFillial, fillialWhere } from '../../fillials/fillial-context';
-import type { TransportFactory } from '../pump';
 
 /** Benzin ERP: which pump on a port a maintenance call means. A DART port is
  *  shared by several nozzles, so the port alone no longer names one pump. */
@@ -43,15 +38,6 @@ type DoseFeatures = {
   shiftCounterSupported: boolean;
   shiftCounter: { liters: number; at: string } | null;
 };
-
-/** v1.6: what DongleFirmwareService sees of a column (see firmwareTargets). */
-export interface FirmwareTarget {
-  columnId: string;
-  columnNumber: number;
-  info: DongleInfo | null;
-  supported: boolean;
-  idle: boolean;
-}
 
 interface Active {
   /** Which tenant DB this column lives in (column ids aren't unique across tenants). */
@@ -949,7 +935,6 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
     @Inject(forwardRef(() => SalesService))
     private readonly sales: SalesService,
     private readonly shifts: ShiftsService,
-    private readonly agents: AgentBridgeService,
     private readonly license: LicenseService,
     private readonly alerts: AlertsService,
     @Inject(forwardRef(() => FuelService))
@@ -989,18 +974,15 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
 
   async onModuleInit() {
     if (this.tdb.multiTenant) {
-      // Multi-tenant: columns open per online agent's (tenant, fillial). A
-      // freshly-connected agent's columns open within one sweep tick. Simulated
-      // (demo) tenants have no agent, so they're swept separately — their
-      // virtual pumps open immediately and stay open.
+      // Multi-tenant: the central host owns no pumps, so only simulated (demo)
+      // tenants have columns to open — their virtual pumps open immediately
+      // and stay open.
       //
       // The first sweep is fire-and-forget so it does NOT delay app.listen():
       // blocking here lengthens the boot window (and a graceful reload's handoff).
       // The 10s interval below picks up anything the first pass missed.
-      void this.sweepOnlineAgents().catch(() => undefined);
       void this.sweepSimulatedTenants().catch(() => undefined);
       this.reconnectTimer = setInterval(() => {
-        this.sweepOnlineAgents().catch(() => undefined);
         this.sweepSimulatedTenants().catch(() => undefined);
       }, 10_000);
       return;
@@ -1052,22 +1034,6 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
     }
   }
 
-  /** Multi-tenant: open active columns for every (tenant, fillial) whose agent
-   *  is currently connected. Each tenant's DB work runs in its own ALS scope. */
-  private async sweepOnlineAgents() {
-    for (const { tenantDb, fillialId } of this.agents.onlineAgents()) {
-      await runWithTenant(tenantDb, async () => {
-        await this.tdb.dataSource(); // ensure the tenant DS is open
-        const repo = await this.tdb.repo(FuelColumn);
-        const cols = await repo.find({ where: { active: true, fillialId } });
-        for (const c of cols) {
-          if (this.drivers.has(this.dkey(c.id))) continue;
-          await this.openColumn(c, tenantDb).catch(() => undefined);
-        }
-      }).catch(() => undefined);
-    }
-  }
-
   /** Simulated (demo) tenants: open active columns regardless of any agent —
    *  each gets a virtual pump. One ALS scope per tenant DB. */
   private async sweepSimulatedTenants() {
@@ -1090,16 +1056,22 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
     const key = `${tenantDb}::${column.id}`;
     if (this.drivers.has(key)) return;
     if (!column.comPort) return; // unassigned ("tanlanmagan") column — nothing to open
-    // Simulated (demo) tenant: drive a virtual pump — no agent, no serial port.
+    // Simulated (demo) tenant: drive a virtual pump — no serial port.
     const simulated = this.isSimulatedDb(tenantDb);
-    // Route the column to its branch's station agent when one is online; else
-    // fall back to a local serial port. Fully automatic — no per-column config.
-    const remote = !simulated && this.agents.isOnline(tenantDb, column.fillialId);
-    // Cloud mode (multi-tenant): the backend host has no pumps, so don't try a
-    // local port when the branch's agent is offline — just wait for it to
-    // reconnect (outbound) and retry on the next sweep. Simulated tenants are
-    // exempt: their virtual pump opens with no agent at all.
-    if (!simulated && !remote && this.cloudMode) return;
+    // Cloud mode (multi-tenant): the backend host has no pumps, so never try a
+    // local port there. Simulated tenants are exempt: their virtual pump opens
+    // with no port at all.
+    if (!simulated && this.cloudMode) return;
+    // A row with no pump protocol has no driver in this build (pump-driver.factory.ts):
+    // its port is left alone — the bookkeeping of a rejected port, once per column.
+    if (!simulated && column.protocol !== 'dart') {
+      if (!this.failedColumns.has(key)) {
+        this.failedColumns.add(key);
+        await this.repo.update({ id: column.id }, { connected: false }).catch(() => undefined);
+        this.log.warn(`column ${column.number} (${column.comPort}) not connected: no pump protocol set — only Wayne DART is supported`);
+      }
+      return;
+    }
     // NB: a process restart does NOT arm pendingReconcile (only a mid-run
     // disconnect/lost does). Deliberate: the Sbros-time check anchors on the
     // LAST SALE's 902, so any fuel dispensed across a restart is recovered at
@@ -1115,14 +1087,9 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
     const path =
       simulated || column.protocol === 'dart' ? column.comPort : await this.resolveComPort(column, tenantDb);
     if (!path) return;
-    // Remote columns tunnel serial I/O to their branch's agent; local columns
-    // are an STM32 board (the protocol runs in the board) or the MA112 adapter
-    // (the protocol runs in this process) — the factory decides by the port's
-    // USB identity; simulated columns get an in-memory virtual pump that
-    // implements IPumpDriver directly.
-    const transportFactory: TransportFactory | undefined = remote
-      ? this.remoteTransportFactory(tenantDb, column.fillialId!)
-      : undefined;
+    // A local column is driven by the adapter its `protocol` names (Wayne DART);
+    // simulated columns get an in-memory virtual pump that implements
+    // IPumpDriver directly.
     const driver = await createPumpDriver({
       columnId: column.id,
       comPort: path,
@@ -1134,7 +1101,6 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
       // DART: each LT-B Pro gun is its own pump address with a single nozzle (1);
       // `nozzleNumber` on the row is the dispenser's own label, not a wire value.
       nozzle: 1,
-      transportFactory,
       simulated: simulated
         ? {
             // Seed the 902 from the stored baseline so it stays monotonic across
@@ -1761,18 +1727,6 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
         await this.repo.update({ id: column.id }, { comPort: path }).catch(() => undefined);
         this.log.log(`column ${column.number}: comPort updated ${column.comPort} → ${path} (auto-detected)`);
       }
-      // Record the dongle's identity + firmware (HELLO) so the UI can show them and
-      // gate features by firmware version; last-known values stay while offline.
-      const dinfo = (driver as { info?: DongleInfo | null }).info ?? null;
-      if (dinfo) {
-        await this.repo
-          .update({ id: column.id }, { dongleSerial: dinfo.uid, dongleFirmware: fwVersionText(dinfo.fwVer) })
-          .catch(() => undefined);
-      } else {
-        // No board on this port any more (an MA112 took its place): drop the last board's
-        // identity so the Columns page stops showing it under this column.
-        await this.repo.update({ id: column.id }, { dongleSerial: null, dongleFirmware: null }).catch(() => undefined);
-      }
       // Seed the per-liter for the live total (we send price raw, so the
       // settings value equals the pump's field). Idle (code 05) polls refine it.
       // The ledger price additionally anchors pult-fill live totals to settings
@@ -2228,21 +2182,11 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
     return configured;
   }
 
-  /** Enumerate serial ports for a branch: when that branch's agent is online,
-   *  ask the agent (it owns the physical ports); otherwise this backend host's
-   *  local ports. Fully automatic — the caller just passes the branch id. */
+  /** Enumerate serial ports for a branch: this backend host's local ports. */
   private async rawPorts(tenantDb: string, fillialId: string | null): Promise<{ path: string; desc?: string }[]> {
-    // Simulated tenant: there's no agent / real ports — offer synthetic ones so
+    // Simulated tenant: there are no real ports — offer synthetic ones so
     // the column-setup UI works unchanged.
     if (this.isSimulatedDb(tenantDb)) return this.simulatedPorts();
-    if (this.agents.isOnline(tenantDb, fillialId)) {
-      // Ask the branch's station agent (it owns the physical ports).
-      const res = await this.agents.call(tenantDb, fillialId!, 'list-ports', {}, 4000);
-      return (Array.isArray(res?.ports) ? res.ports : []).map((p: any) => ({
-        path: String(p.path),
-        desc: p.friendlyName || p.manufacturer || p.pnpId || undefined,
-      }));
-    }
     const { SerialPort } = await import('serialport');
     return (await SerialPort.list()).map((p) => ({
       path: String(p.path),
@@ -2280,28 +2224,17 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
       .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
   }
 
-  /** Transport factory that tunnels a column's serial I/O to its branch's
-   *  station agent (cloud-hosted column). Shared by openColumn and the port
-   *  probes so the agent wiring exists in exactly one place. */
-  private remoteTransportFactory(tenantDb: string, fillialId: string): TransportFactory {
-    return ({ path, baudRate, onClose }) =>
-      new RemoteSerialDriver({ tenantDb, fillialId, path, baudRate, bridge: this.agents, onClose });
-  }
-
   /** Open a TEMPORARY driver on a port no live column holds — what the probes
    *  (testConnection / sbrosViaPort) run on. Same adapter and same guarded
    *  operations as a live column (handshake, idle-gated two-agreeing counter
    *  read, verified Sbros), so the diagnostic paths cannot drift from the
    *  driver's field-proven rules; replaces two hand-rolled frame probes. The
    *  caller MUST close() it. Throws an operator-readable Error when the port
-   *  cannot be reached (agent offline in cloud mode; port won't open; no pump
+   *  cannot be reached (cloud mode; port won't open; no pump
    *  reply). Address 1 / 9600 baud are the probe defaults — the UI sends only
    *  the port, exactly as before. */
   private async openProbeDriver(comPort: string, target?: PortTarget): Promise<IPumpDriver> {
-    const tenantDb = currentTenantDb() ?? this.tdb.fallbackDb;
-    const fid = effectiveFillialId();
-    const remote = this.agents.isOnline(tenantDb, fid);
-    if (!remote && this.cloudMode) throw new Error('station agent offline — port unavailable');
+    if (this.cloudMode) throw new Error('the cloud host has no pump ports — port unavailable');
     const driver = await createPumpDriver({
       columnId: `probe:${comPort}`,
       comPort,
@@ -2309,7 +2242,6 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
       address: target?.address ?? 1,
       protocol: target?.protocol ?? null,
       nozzle: 1,
-      transportFactory: remote ? this.remoteTransportFactory(tenantDb, fid!) : undefined,
     });
     await driver.open();
     return driver;
@@ -2396,10 +2328,8 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
       }
     }
     try {
-      const dinfo = (driver as { info?: DongleInfo | null }).info ?? null;
-      const dongle = dinfo ? { serial: dinfo.uid, firmware: fwVersionText(dinfo.fwVer) } : undefined;
       const t = await driver.test();
-      if (!t.responded) return { ...t, lifetimeLiters: null, dongle };
+      if (!t.responded) return { ...t, lifetimeLiters: null };
       // Read the pult 902 — but ONLY when the pump is in clean idle (code 05 =
       // SbrosDozyNet: Sbros done, no dose). In code 04/07 (a fill just stopped
       // but Sbros not yet pressed) the counter register echoes the LAST-FILL
@@ -2414,7 +2344,7 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
         const r = await driver.readCounters().catch(() => null);
         lifetimeLiters = r?.shiftLiters ?? null;
       }
-      return { ...t, lifetimeLiters, dongle };
+      return { ...t, lifetimeLiters };
     } finally {
       if (!live) await driver.close().catch(() => undefined);
     }
@@ -2718,38 +2648,6 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
    *  run for a few seconds after the FSM is already idle, and a button-mode
    *  Sbros in that window can re-open the firmware's post-Sbros "902 reads 0"
    *  window (see readTrustedCounter). */
-  // ── v1.6: the board firmware update (DongleFirmwareService drives it) ──────────
-  /** Every column this tenant has a driver for, with what the updater needs: the HELLO info
-   *  (chip id, version, caps), whether the board can take an image, whether it is idle now. */
-  firmwareTargets(): FirmwareTarget[] {
-    return this.tenantDrivers().map(([, a]) => {
-      const d = a.driver as Partial<DonglePumpDriver>;
-      return {
-        columnId: a.columnId,
-        columnNumber: a.columnNumber,
-        info: d.info ?? null,
-        supported: !!d.info && a.driver.fwUpdateSupported,
-        idle: a.driver.cleanIdle && !this.saleBookingInFlight(a.columnId),
-      };
-    });
-  }
-
-  /** Stage + apply a .pbfw on one column's board (idle, no sale booking in flight). The driver
-   *  tears its link down on success and the normal reconnect path brings the board back. */
-  async updateFirmware(columnId: string, image: Buffer, onProgress?: (p: FwUpdateProgress) => void): Promise<FwUpdateResult> {
-    const a = this.drivers.get(this.dkey(columnId));
-    if (!a) throw new BadRequestException('column_not_connected');
-    if (!(a.driver instanceof DonglePumpDriver) || !a.driver.fwUpdateSupported) throw new BadRequestException('fw_update_unsupported');
-    if (!a.driver.cleanIdle || this.saleBookingInFlight(columnId)) throw new BadRequestException('column_not_idle');
-    return a.driver.updateFirmware(image, onProgress);
-  }
-
-  async firmwareStatus(columnId: string): Promise<FwStatus | null> {
-    const a = this.drivers.get(this.dkey(columnId));
-    if (!a || !(a.driver instanceof DonglePumpDriver)) return null;
-    return a.driver.firmwareStatus();
-  }
-
   private saleBookingInFlight(columnId: string): boolean {
     return (this.completionsInFlight.get(this.dkey(columnId))?.size ?? 0) > 0;
   }

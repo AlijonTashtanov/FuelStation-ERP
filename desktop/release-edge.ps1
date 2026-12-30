@@ -70,16 +70,6 @@ Copy-Item $exe $exeRes -Force
 if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne (Get-FileHash $exeRes -Algorithm SHA256).Hash) {
   throw "resources/azs-edge.exe differs from backend/dist-exe/azs-edge.exe right after the copy - another writer is active"
 }
-# Board firmware images (protocol v1.6) — the same step as build.ps1: tauri.conf.json lists
-# resources/dongle-fw/ (the build fails if it is missing), emptied first so only the .pbfw
-# files in desktop\dongle-fw\ ship (see desktop\dongle-fw\README.md).
-$fwRes = Join-Path $PSScriptRoot "src-tauri/resources/dongle-fw"
-New-Item -ItemType Directory -Force $fwRes | Out-Null
-Get-ChildItem $fwRes -File | Remove-Item -Force
-Copy-Item (Join-Path $PSScriptRoot "dongle-fw/README.md") (Join-Path $fwRes "README.md") -Force
-$pbfw = Get-ChildItem (Join-Path $PSScriptRoot "dongle-fw") -Filter *.pbfw -ErrorAction SilentlyContinue
-foreach ($f in $pbfw) { Copy-Item $f.FullName (Join-Path $fwRes $f.Name) -Force }
-Write-Host ("  board firmware images: " + $(if ($pbfw) { ($pbfw | ForEach-Object { $_.Name }) -join ", " } else { "none" })) -ForegroundColor DarkGray
 
 # --- 4) Tauri build (clean stale installers first) ---------------------------
 $nsis = Join-Path $PSScriptRoot "src-tauri/target/release/bundle/nsis"

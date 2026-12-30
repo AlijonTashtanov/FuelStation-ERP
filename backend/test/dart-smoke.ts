@@ -159,7 +159,7 @@ async function main(): Promise<void> {
   for (let i = 0; i < 6; i++) {
     const d = await createPumpDriver(
       { columnId: `c${i + 1}`, comPort: 'COM77', baudRate: 9600, address: i + 1, columnNumber: i + 1, protocol: 'dart', nozzle: 1 },
-      { dartLinkFactory: line.factory, listPorts: async () => { throw new Error('ports must not be enumerated for DART'); } },
+      { dartLinkFactory: line.factory },
     );
     completed.push([]);
     ticks.push([]);
@@ -300,7 +300,7 @@ async function main(): Promise<void> {
   lenientPump.acksAnyCrc = true;
   const lenient = await createPumpDriver(
     { columnId: 'c-lenient', comPort: 'COM78', baudRate: 9600, address: 1, columnNumber: 1, protocol: 'dart', nozzle: 1 },
-    { dartLinkFactory: lenientLine.factory, listPorts: async () => [] },
+    { dartLinkFactory: lenientLine.factory },
   );
   await lenient.open();
   lenient.seedPricePerLiter(11500);
@@ -336,7 +336,7 @@ async function main(): Promise<void> {
   rtPump.totalCl = 855348;
   const rt = await createPumpDriver(
     { columnId: 'c-rt', comPort: 'COM79', baudRate: 9600, address: 1, columnNumber: 1, protocol: 'dart', nozzle: 1 },
-    { dartLinkFactory: rtLine.factory, listPorts: async () => [] },
+    { dartLinkFactory: rtLine.factory },
   );
   const rtDone: PumpCompleted[] = [];
   rt.on('completed', (c: PumpCompleted) => rtDone.push(c));
@@ -414,7 +414,7 @@ async function main(): Promise<void> {
   // second time. Nothing is reported; the lifetime counter covers a real gap.
   const rt2 = await createPumpDriver(
     { columnId: 'c-rt', comPort: 'COM79', baudRate: 9600, address: 1, columnNumber: 1, protocol: 'dart', nozzle: 1 },
-    { dartLinkFactory: rtLine.factory, listPorts: async () => [] },
+    { dartLinkFactory: rtLine.factory },
   );
   const rt2Done: PumpCompleted[] = [];
   rt2.on('completed', (c: PumpCompleted) => rt2Done.push(c));
@@ -436,7 +436,7 @@ async function main(): Promise<void> {
   rtPump.bareFirstAnswer = true; // the position is unknown at first — not "hung up"
   const rt3 = await createPumpDriver(
     { columnId: 'c-rt', comPort: 'COM79', baudRate: 9600, address: 1, columnNumber: 1, protocol: 'dart', nozzle: 1 },
-    { dartLinkFactory: rtLine.factory, listPorts: async () => [] },
+    { dartLinkFactory: rtLine.factory },
   );
   await rt3.open();
   rt3.seedPricePerLiter(13000);

@@ -20,23 +20,6 @@ interface SystemInfo {
   isEdge: boolean;
   syncConfigured: boolean;
 }
-interface FwColumn {
-  columnId: string;
-  columnNumber: number;
-  connected: boolean;
-  chipName: string | null;
-  current: string | null;
-  available: string | null;
-  state: 'unsupported' | 'none' | 'available' | 'updating' | 'restarting' | 'installed' | 'failed';
-  progress: number | null;
-  error: string | null;
-  bootResult: string | null;
-}
-interface FwSnapshot {
-  dir: string | null;
-  catalog: Array<{ chipName: string; fwVersion: string; file: string }>;
-  columns: FwColumn[];
-}
 interface UpdateCheck {
   current: string | null;
   latest: string | null;
@@ -77,43 +60,6 @@ export function SystemSettingsCard() {
     queryFn: () => api.get('/system/info').then((r) => r.data),
     staleTime: Infinity,
   });
-
-  // v1.6 — the boards' firmware (hybrid pult bridges with the boot): the backend updates them
-  // itself after the app OTA; this block shows the state and keeps a manual "Yangilash".
-  const { data: fw, refetch: refetchFw } = useQuery<FwSnapshot>({
-    queryKey: ['dongle-firmware'],
-    queryFn: () => api.get('/dongle-firmware').then((r) => r.data),
-    enabled: !!sys?.isEdge,
-    refetchInterval: (q) => (q.state.data?.columns.some((c) => c.state === 'updating' || c.state === 'restarting') ? 3000 : 30000),
-  });
-  const [fwBusy, setFwBusy] = useState<string | null>(null);
-  const fwUpdate = async (c: FwColumn) => {
-    if (fwBusy) return;
-    setFwBusy(c.columnId);
-    try {
-      await api.post(`/dongle-firmware/${c.columnId}/update`);
-      toast.info(t('system.fwStarted', { n: c.columnNumber }));
-    } catch (e: any) {
-      const code = e?.response?.data?.message;
-      toast.error(typeof code === 'string' && t(`errors.${code}`) !== `errors.${code}` ? t(`errors.${code}`) : t('common.error'));
-    } finally {
-      setFwBusy(null);
-      void refetchFw();
-    }
-  };
-  const fwBadge = (c: FwColumn) => {
-    const map: Record<FwColumn['state'], { color: 'gray' | 'blue' | 'amber' | 'green' | 'red'; key: string }> = {
-      unsupported: { color: 'gray', key: 'system.fwUnsupported' },
-      none: { color: 'green', key: 'system.fwUpToDate' },
-      available: { color: 'blue', key: 'system.fwAvailable' },
-      updating: { color: 'amber', key: 'system.fwUpdating' },
-      restarting: { color: 'amber', key: 'system.fwRestarting' },
-      installed: { color: 'green', key: 'system.fwInstalled' },
-      failed: { color: 'red', key: 'system.fwFailed' },
-    };
-    const m = map[c.state];
-    return <Badge color={m.color}>{t(m.key, { version: c.available ?? '', progress: c.progress ?? 0 })}</Badge>;
-  };
 
   const licenseBadge = () => {
     if (!lic?.enforcing) return <Badge color="gray">{t('system.licenseOff')}</Badge>;
@@ -229,48 +175,6 @@ export function SystemSettingsCard() {
                     : t('system.updateUpToDate')}
               </Text>
             )}
-          </Box>
-        )}
-
-        {/* v1.6 — the boards' firmware (edge only; hybrid pult bridges with the boot) */}
-        {sys?.isEdge && fw && fw.columns.some((c) => c.connected || c.state !== 'none') && (
-          <Box>
-            <Text size="2" weight="medium" as="div" mb="1">
-              {t('system.fwTitle')}
-            </Text>
-            <Flex direction="column" gap="1">
-              {fw.columns
-                .filter((c) => c.connected || c.state !== 'none')
-                .map((c) => (
-                  <Flex key={c.columnId} align="center" gap="2" wrap="wrap">
-                    <Text size="2">
-                      №{c.columnNumber}
-                      {c.chipName ? ` · ${c.chipName}` : ''}
-                      {c.current ? ` · ${c.current}` : ''}
-                      {c.state === 'available' || c.state === 'failed' ? ` → ${c.available}` : ''}
-                    </Text>
-                    {fwBadge(c)}
-                    {(c.state === 'available' || c.state === 'failed') && hasPerm('settings.write') && (
-                      <Button size="1" variant="soft" onClick={() => fwUpdate(c)} loading={fwBusy === c.columnId} disabled={!!fwBusy}>
-                        {t('system.fwUpdateBtn', { version: c.available })}
-                      </Button>
-                    )}
-                    {c.state === 'failed' && c.error && (
-                      <Text size="1" color="red">
-                        {c.error}
-                      </Text>
-                    )}
-                    {c.state === 'installed' && c.bootResult && (
-                      <Text size="1" color="gray">
-                        boot: {c.bootResult}
-                      </Text>
-                    )}
-                  </Flex>
-                ))}
-            </Flex>
-            <Text size="1" color="gray" as="div" mt="1">
-              {t('system.fwHint')}
-            </Text>
           </Box>
         )}
 
