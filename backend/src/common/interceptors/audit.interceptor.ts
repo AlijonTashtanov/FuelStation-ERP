@@ -14,7 +14,8 @@ const SKIP_METHODS = new Set(['GET', 'OPTIONS', 'HEAD']);
 // duplicated synced data. The sync ledger + station status already track it.
 const SKIP_PATHS = ['/api/auth/refresh', '/api/auth/verify-otp', '/api/realtime', '/api/sync'];
 // The fill dialog's auto-Sbros keep-alive (every 20 s while open) — not a user action.
-const SKIP_SUFFIXES = ['/auto-sbros-hold'];
+// Same for the «Kolonka ulash» window's repeating pump search.
+const SKIP_SUFFIXES = ['/auto-sbros-hold', '/columns/scan-dart'];
 
 @Injectable()
 export class AuditInterceptor implements NestInterceptor {

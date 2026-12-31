@@ -9,6 +9,7 @@ import { fmt902 } from '@/utils/format';
 import NumberField from '@/components/NumberField';
 import { GaugeIcon, AlertIcon, WrenchIcon, ClipboardIcon, ResetIcon, CheckIcon, PlusIcon, PencilIcon, XIcon, PowerIcon } from '@/components/statIcons';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import ConnectPumps from '@/components/ConnectPumps';
 import { useAuthStore } from '@/store/auth';
 import { useApiMutation } from '@/hooks/useApiMutation';
 import { toast, toastApiError } from '@/store/toast';
@@ -90,6 +91,7 @@ export default function Columns() {
   const { t } = useTranslation();
   const hasPerm = useAuthStore((s) => s.hasPerm);
   const [dlg, setDlg] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState<any>({});
   const [deactivate, setDeactivate] = useState<Column | null>(null);
@@ -581,7 +583,7 @@ export default function Columns() {
             </Button>
           )}
           {hasPerm('columns.write') && (
-            <Button onClick={() => open()}><PlusIcon /> {t('common.create')}</Button>
+            <Button onClick={() => setConnecting(true)}><PlusIcon /> {t('connect.title')}</Button>
           )}
         </Flex>
       </Flex>
@@ -705,6 +707,16 @@ export default function Columns() {
           </table>
         )}
       </Card>
+
+      {connecting && (
+        <ConnectPumps
+          columns={list}
+          fuelTypes={fuelTypes}
+          tanks={fuelTanks}
+          onClose={() => setConnecting(false)}
+          onManual={() => { setConnecting(false); open(); }}
+        />
+      )}
 
       {/* Create / Edit */}
       <Dialog.Root open={dlg} onOpenChange={(o) => { setDlg(o); if (!o) setSbrosConfirm(false); }}>

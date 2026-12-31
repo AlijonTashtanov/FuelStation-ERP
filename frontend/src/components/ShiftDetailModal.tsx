@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Box, Button, Dialog, Flex, Select, Separator,
+  Box, Button, Dialog, Flex, Separator,
   Text, TextArea, Tooltip,
 } from '@radix-ui/themes';
 import { useNavigate } from 'react-router-dom';
@@ -14,7 +14,7 @@ import { fmt902, fmtLiters, fmtDateTime } from '@/utils/format';
 import { tankSnapLabel, type ShiftPriceSnap, type ShiftTankSnap } from '@/utils/shift';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import {
-  PowerIcon, PlusIcon, GaugeIcon, UserIcon, ClockIcon,
+  PowerIcon, PlusIcon, GaugeIcon, ClockIcon,
   DropletIcon, MoneyIcon, ReceiptIcon, WalletIcon, BoxIcon,
 } from '@/components/statIcons';
 
@@ -28,7 +28,6 @@ export default function ShiftDetailModal({ shiftId, onClose }: { shiftId: string
   const nav = useNavigate();
   const { user, hasPerm, setUser } = useAuthStore();
   const [comment, setComment] = useState('');
-  const [opId, setOpId] = useState('');
   const [show902, setShow902] = useState(false); // 902 panel — collapsed by default
   const [showFuel, setShowFuel] = useState(false); // tanks + prices panel — collapsed by default
   const [showComments, setShowComments] = useState(false); // comments — collapsed by default
@@ -41,14 +40,6 @@ export default function ShiftDetailModal({ shiftId, onClose }: { shiftId: string
   const { data: comments = [] } = useQuery<any[]>({
     queryKey: ['shift', shiftId, 'comments'],
     queryFn: () => api.get(`/shifts/${shiftId}/comments`).then((r) => r.data),
-  });
-
-  // Operator-role users in this branch — populates the handover picker. Only
-  // fetched while the shift is open and the viewer can manage shifts.
-  const { data: operators = [] } = useQuery<Array<{ id: string; fullName: string; username: string }>>({
-    queryKey: ['shifts', 'operators'],
-    queryFn: () => api.get('/shifts/operators').then((r) => r.data),
-    enabled: shift?.status === 'open' && hasPerm('shifts.write'),
   });
 
   // Shift-level reconciliation: 902 dispensed (current − open) vs Sales recorded.
@@ -189,23 +180,7 @@ export default function ShiftDetailModal({ shiftId, onClose }: { shiftId: string
     mutationFn: () => api.post(`/shifts/${shiftId}/close`).then((r) => r.data),
     successTitle: t('shifts.closeShift'),
     invalidate: [['shifts'], ['shifts-list'], ['shifts', 'current'], ['shifts', 'today']],
-    onSuccess: async () => {
-      // A "next shift" operator was picked → auto-login as them (new cookies, so
-      // /auth/me returns them and the app keeps working without a re-login).
-      if (opId) {
-        try {
-          const r = await api.post('/auth/switch-operator', { userId: opId });
-          setUser(r.data.user);
-          setOpId('');
-          toast.success(t('shifts.operatorSwitched'));
-          onClose();
-          nav('/');
-          return;
-        } catch (e) {
-          toastApiError(e, t('common.error'));
-          // fall through to the normal logout path on failure
-        }
-      }
+    onSuccess: () => {
       if (shift?.openedById === user?.id) {
         api.post('/auth/logout').catch(() => {});
         setUser(null);
@@ -250,9 +225,8 @@ export default function ShiftDetailModal({ shiftId, onClose }: { shiftId: string
   const pricesOpen: ShiftPriceSnap[] = shift.pricesAtOpen ?? [];
   const pricesClose: ShiftPriceSnap[] = shift.pricesAtClose ?? [];
   const sumLiters = (list: ShiftTankSnap[]) => list.reduce((sum, x) => sum + Number(x.liters), 0);
-  // Closing logs the opener out unless a next-shift operator was picked (then we
-  // switch to them). Warn about the logout in the confirm so it's not a surprise.
-  const willLogout = !opId && shift.openedById === user?.id;
+  // Closing logs the opener out — said in the confirm so it is not a surprise.
+  const willLogout = shift.openedById === user?.id;
   const closeDescription =
     t('shifts.closeConfirm') + (willLogout ? ' ' + t('shifts.closeLogoutWarning') : '');
 
@@ -611,28 +585,6 @@ export default function ShiftDetailModal({ shiftId, onClose }: { shiftId: string
               </div>
             </div>
           </div>
-
-          {isOpen && hasPerm('shifts.write') && (
-            <div className="azs-form-section" style={{ marginTop: 12 }}>
-              <div className="azs-form-section-title"><UserIcon size={15} /> {t('shifts.nextShiftTitle')}</div>
-              <Text as="p" size="1" color="gray" mt="0" mb="2">{t('shifts.nextShiftHint')}</Text>
-              {(() => {
-                const others = operators.filter((o) => o.id !== user?.id);
-                if (others.length === 0)
-                  return <Text size="1" color="gray">{t('shifts.noOperators')}</Text>;
-                return (
-                  <Select.Root value={opId} onValueChange={setOpId}>
-                    <Select.Trigger placeholder={t('shifts.selectOperator')} style={{ width: '100%' }} />
-                    <Select.Content>
-                      {others.map((o) => (
-                        <Select.Item key={o.id} value={o.id}>{o.fullName}</Select.Item>
-                      ))}
-                    </Select.Content>
-                  </Select.Root>
-                );
-              })()}
-            </div>
-          )}
 
           {/* Close blocked while a pump is not idle — show WHY here instead of a
               toast that used to keep the modal from opening at all. Lines list
