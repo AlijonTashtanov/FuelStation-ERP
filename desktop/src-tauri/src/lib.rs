@@ -164,6 +164,109 @@ fn kill_orphans() {
     }
 }
 
+/// One launcher per PC — two locks around tauri-plugin-single-instance.
+/// Taken over from the LPG app (azs-erp 19e73cc) — keep the two in step.
+/// The plugin lets a second launcher leave only when it FINDS the first one's
+/// helper window; two launches in the same instant both stay (asaka 2026-12-29:
+/// two app.exe started in the same second), and their watchdogs then kill each
+/// other's backend every 15 s through `kill_orphans` (1046 backend starts in
+/// 4.5 h, the operators went back to the pult).
+///  1. `startup_lock_take` / `startup_lock_release` hold a named mutex across the
+///     plugin's check-and-create, so launchers pass it one at a time: the second
+///     always finds the first one's window, raises it and leaves the plugin's
+///     own way.
+///  2. `another_launcher_running` is the line behind it (a launcher in another
+///     Windows session, or a startup lock that could not be taken): a marker
+///     mutex that lives exactly as long as its launcher.
+/// Both are kernel objects and vanish with the process, so a crash or a kill
+/// leaves no stale lock. Every unexpected failure lets the launcher start: these
+/// locks must never be the reason the app does not open.
+#[cfg(windows)]
+mod launcher_lock {
+    use std::ffi::c_void;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetLastError(code: u32);
+        fn GetLastError() -> u32;
+        fn CreateMutexW(attributes: *const c_void, initial_owner: i32, name: *const u16) -> *mut c_void;
+        fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
+        fn ReleaseMutex(handle: *mut c_void) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+    const ERROR_ACCESS_DENIED: u32 = 5;
+    const ERROR_ALREADY_EXISTS: u32 = 183;
+    const WAIT_OBJECT_0: u32 = 0;
+    /// The previous owner ended while holding it (a second launcher leaves from
+    /// inside the plugin) — the lock is ours all the same.
+    const WAIT_ABANDONED: u32 = 0x80;
+    /// A launcher ahead of this one that never finishes its start must not hang it.
+    const STARTUP_WAIT_MS: u32 = 10_000;
+
+    /// The startup lock while this launcher holds it (0 = not held).
+    static STARTUP_LOCK: AtomicUsize = AtomicUsize::new(0);
+
+    fn wide(name: &str) -> Vec<u16> {
+        name.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    /// Runs BEFORE the single-instance plugin, on the same thread as
+    /// `startup_lock_release` (a mutex is given back by the thread that took it).
+    pub fn startup_lock_take() {
+        let name = wide("Global\\uz.benzin-erp.edge.launcher.startup");
+        unsafe {
+            let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+            if handle.is_null() {
+                return;
+            }
+            match WaitForSingleObject(handle, STARTUP_WAIT_MS) {
+                WAIT_OBJECT_0 | WAIT_ABANDONED => STARTUP_LOCK.store(handle as usize, Ordering::SeqCst),
+                _ => {
+                    CloseHandle(handle);
+                }
+            }
+        }
+    }
+
+    /// Runs AFTER the single-instance plugin.
+    pub fn startup_lock_release() {
+        let handle = STARTUP_LOCK.swap(0, Ordering::SeqCst) as *mut c_void;
+        if !handle.is_null() {
+            unsafe {
+                ReleaseMutex(handle);
+                CloseHandle(handle);
+            }
+        }
+    }
+
+    /// True when another launcher already runs on this PC. "Access denied" counts
+    /// as running: the marker then belongs to another user's or an elevated launcher.
+    pub fn another_launcher_running() -> bool {
+        let name = wide("Global\\uz.benzin-erp.edge.launcher");
+        // The handle is never closed on purpose: the marker lives exactly as long
+        // as this process does.
+        let (handle, code) = unsafe {
+            SetLastError(0);
+            let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+            (handle, GetLastError())
+        };
+        if handle.is_null() {
+            return code == ERROR_ACCESS_DENIED;
+        }
+        code == ERROR_ALREADY_EXISTS
+    }
+}
+
+#[cfg(not(windows))]
+mod launcher_lock {
+    pub fn startup_lock_take() {}
+    pub fn startup_lock_release() {}
+    pub fn another_launcher_running() -> bool {
+        false
+    }
+}
+
 /// Kill whatever LISTENS on :3001 so the edge always gets a clean bind. On a
 /// monoblock nothing else uses it (no-op); on a dev box it frees a stray
 /// `npm run dev` backend. Runs AFTER kill_orphans — our own sidecar is already
@@ -457,13 +560,40 @@ async fn check_update(handle: &AppHandle, flags: &Arc<Flags>, prompt: bool) -> b
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        // single-instance MUST be first: a second launch focuses the running one.
+        // The startup lock sits in front of single-instance on purpose (see
+        // `launcher_lock`); `launcher-guard`, right after it, gives the lock back.
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("launcher-startup-lock")
+                .setup(|_app, _api| {
+                    launcher_lock::startup_lock_take();
+                    Ok(())
+                })
+                .build(),
+        )
+        // single-instance MUST come before every other plugin: a second launch
+        // focuses the running one.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.show();
                 let _ = w.set_focus();
             }
         }))
+        // Runs right after single-instance and before any window exists: a
+        // launcher that still got here while another one runs leaves before it
+        // can start a second watchdog.
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("launcher-guard")
+                .setup(|app, _api| {
+                    let other = launcher_lock::another_launcher_running();
+                    launcher_lock::startup_lock_release();
+                    if other {
+                        app.cleanup_before_exit();
+                        std::process::exit(0);
+                    }
+                    Ok(())
+                })
+                .build(),
+        )
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             None::<Vec<&str>>,

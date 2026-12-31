@@ -35,9 +35,9 @@ export class UpdateSettingsDto {
   // A direct overwrite left no tank_event trail and raced with live sales; the
   // operator sets the level via a measured `inventory` event on the Tank page.
   @IsOptional() @IsNumber() @Min(0) tankCapacityLiters?: number;
-  /** LPG litres-per-kg coefficient (`liters = kg × coef`, invoice-style "1.85").
-   *  Bounded to a physically plausible LPG window so a fat-fingered "185" can't
-   *  silently corrupt every tonne figure (real LPG mixes are ~1.5–2.2 L/kg). */
+  /** General litres-per-kg coefficient (`liters = kg × coef`, invoice-style "1.33").
+   *  Bounded to a plausible window so a fat-fingered "133" can't silently corrupt
+   *  every tonne figure (petrol is ~1.3–1.4 L/kg, diesel ~1.2). */
   @IsOptional() @IsNumber() @Min(1) @Max(3) lpgLitersPerKg?: number;
   @IsOptional() @IsNumber() @Min(0) minFillLiters?: number;
   @IsOptional() @IsNumber() @Min(0) maxFillLiters?: number;

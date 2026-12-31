@@ -1,5 +1,6 @@
 import { BadRequestException, forwardRef, Inject, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { FuelService } from '../fuel/fuel.service';
+import { PETROL_LITERS_PER_KG } from '../fuel/standard-coefficient';
 import { Between, EntityManager, IsNull, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
 import { TankEvent, TankEventType } from './tank-event.entity';
 import { Sale } from '../sales/sale.entity';
@@ -93,6 +94,8 @@ export class TankService implements OnModuleInit {
     authorId: string;
     /** Set on a reversing entry (storno) — the original's syncId. Default null. */
     reversalOf?: string | null;
+    /** The coefficient of the row a correction belongs to; else the product's. */
+    litersPerKg?: number | null;
     /** When false, skip the delivery weighted-average roll. Corrections pass
      *  false: a reversal can't cleanly un-roll a weighted average, so the
      *  correction flow leaves COGS untouched rather than double-counting it. */
@@ -109,8 +112,9 @@ export class TankService implements OnModuleInit {
     const tank = await this.fuel.tankRef(opts.tankId);
     const before = await this.fuel.tankLevel(tank.tankId);
     // The tank's own product coefficient (petrol ≠ diesel); the Settings one is
-    // the fallback for the legacy tank / a product with none set.
-    const litersPerKg = (await this.fuel.litersPerKgForTank(tank.tankId)) ?? (Number(set.lpgLitersPerKg) || 1.85);
+    // the fallback for a tank with no product.
+    const litersPerKg =
+      opts.litersPerKg ?? (await this.fuel.litersPerKgForTank(tank.tankId)) ?? (Number(set.lpgLitersPerKg) || PETROL_LITERS_PER_KG);
     // Stock-take: the operator reports what they MEASURED, not a delta — the
     // delta is derived here against the level at write time (not the page
     // snapshot), so sales landing while the dialog was open can't skew it. A
@@ -193,6 +197,7 @@ export class TankService implements OnModuleInit {
       costAmount: -Number(original.costAmount),
       note: `Storno #${original.id}: ${reason}`,
       reversalOf: original.syncId,
+      litersPerKg: original.litersPerKg,
       rollAvgCost: false,
       authorId: opts.authorId,
     });
@@ -213,6 +218,7 @@ export class TankService implements OnModuleInit {
         supplier: original.supplier ?? undefined,
         documentNumber: original.documentNumber ?? undefined,
         note: `Tuzatildi (asl #${original.id})`,
+        litersPerKg: original.litersPerKg,
         rollAvgCost: false,
         authorId: opts.authorId,
       });
@@ -308,7 +314,7 @@ export class TankService implements OnModuleInit {
       row.litersBefore = +(newLevel - liters).toFixed(3);
       row.litersAfter = newLevel;
       if (row.litersPerKg == null) {
-        row.litersPerKg = (await this.fuel.litersPerKgForTank(tankId)) ?? (Number(set.lpgLitersPerKg) || 1.85);
+        row.litersPerKg = (await this.fuel.litersPerKgForTank(tankId)) ?? (Number(set.lpgLitersPerKg) || PETROL_LITERS_PER_KG);
       }
       row.pending = false;
       await mgr.getRepository(TankEvent).save(row);
@@ -384,7 +390,7 @@ export class TankService implements OnModuleInit {
     return {
       tankLiters: Number(set.tankLiters),
       tankCapacityLiters: Number(set.tankCapacityLiters),
-      lpgLitersPerKg: Number(set.lpgLitersPerKg) || 1.85,
+      lpgLitersPerKg: Number(set.lpgLitersPerKg) || PETROL_LITERS_PER_KG,
       pricePerLiter: Number(set.pricePerLiter),
       minFillLiters: Number(set.minFillLiters),
       maxFillLiters: Number(set.maxFillLiters),

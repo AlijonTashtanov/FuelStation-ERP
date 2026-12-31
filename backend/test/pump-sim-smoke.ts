@@ -1,10 +1,7 @@
 /**
  * SimulatedPumpDriver smoke — the in-memory demo pump behind IPumpDriver, plus
- * the factory's adapter choice (simulated → simulator without touching ports;
- * the MA112 adapter → the in-process UZSG-1 driver; a board that does not
- * answer HELLO, an unknown serial device, or a port the OS does not list fails
- * closed with a readable reason — a board never falls back to the in-process
- * driver).
+ * the factory's adapter choice (simulated → simulator; a row with no pump
+ * protocol fails closed with a readable reason).
  *
  * Run:  npx ts-node test/pump-sim-smoke.ts      (from backend/)
  */
@@ -44,26 +41,16 @@ async function throws(fn: () => Promise<unknown>): Promise<string | null> {
 }
 
 async function main(): Promise<void> {
-  // 1. factory: a simulated session gets the simulator and never enumerates ports
-  let listPortsCalled = false;
-  const driver = await createPumpDriver(
-    {
-      columnId: 'c1',
-      comPort: 'SIM1',
-      baudRate: 9600,
-      address: 1,
-      columnNumber: 1,
-      simulated: { litersPerSecond: 50, initialLifetimeL: 1000 },
-    },
-    {
-      listPorts: async () => {
-        listPortsCalled = true;
-        return [];
-      },
-    },
-  );
+  // 1. factory: a simulated session gets the simulator
+  const driver = await createPumpDriver({
+    columnId: 'c1',
+    comPort: 'SIM1',
+    baudRate: 9600,
+    address: 1,
+    columnNumber: 1,
+    simulated: { litersPerSecond: 50, initialLifetimeL: 1000 },
+  });
   check('factory → SimulatedPumpDriver for a simulated session', driver instanceof SimulatedPumpDriver);
-  check('factory never enumerates ports for a simulated session', !listPortsCalled);
 
   const events: string[] = [];
   const ticks: PumpTick[] = [];
@@ -267,57 +254,11 @@ async function main(): Promise<void> {
     /not connected/.test((await throws(() => driver.startFill({ liters: 1, pricePerLiter: 7000 }))) ?? ''),
   );
 
-  // 13. factory: the port's USB identity picks the adapter
-  const plain = await createPumpDriver(
-    { columnId: 'c2', comPort: 'COM99', baudRate: 9600, address: 1 },
-    { listPorts: async () => [{ path: 'COM99', vendorId: '0e6a', productId: '0122' }] },
+  // 13. factory: a row with no pump protocol fails closed (only Wayne DART is driven)
+  const noProtocol = await throws(() =>
+    createPumpDriver({ columnId: 'c2', comPort: 'COM99', baudRate: 9600, address: 1 }),
   );
-  check(
-    'MA112 adapter → the in-process UZSG-1 driver (constructed, not opened)',
-    plain.constructor.name === 'Uzsg1PumpActor' && plain.liveState === 'idle',
-    plain.constructor.name,
-  );
-  const foreign = await throws(() =>
-    createPumpDriver(
-      { columnId: 'c6', comPort: 'COM95', baudRate: 9600, address: 1 },
-      { listPorts: async () => [{ path: 'COM95', vendorId: '0403', productId: '6001' }] },
-    ),
-  );
-  check('unknown serial device → fail-closed error, nothing opened', /neither a UZSG board nor an MA112/.test(foreign ?? ''), foreign ?? '');
-  // A board (dongle VID/PID) that stays silent must fail closed — never the in-process driver.
-  const silentLink = {
-    open: async () => undefined,
-    close: async () => undefined,
-    send: async () => undefined,
-    onFrame: () => undefined,
-    flushGap: () => undefined,
-    parserStats: {} as never,
-    isOpen: true,
-  };
-  const silentBoard = await throws(() =>
-    createPumpDriver(
-      { columnId: 'c5', comPort: 'COM96', baudRate: 9600, address: 1 },
-      {
-        listPorts: async () => [{ path: 'COM96', vendorId: '0483', productId: '5740' }],
-        dongleLinkFactory: () => silentLink,
-      },
-    ),
-  );
-  check('silent board → fail-closed error, no fallback', /no protocol HELLO/.test(silentBoard ?? ''), silentBoard ?? '');
-  const unlisted = await throws(() =>
-    createPumpDriver({ columnId: 'c3', comPort: 'COM98', baudRate: 9600, address: 1 }, { listPorts: async () => [] }),
-  );
-  check('unlisted port → readable fail-closed error', /not in the OS port list/.test(unlisted ?? ''), unlisted ?? '');
-  const remote = await throws(() =>
-    createPumpDriver({
-      columnId: 'c4',
-      comPort: 'COM97',
-      baudRate: 9600,
-      address: 1,
-      transportFactory: (() => null) as never,
-    }),
-  );
-  check('agent-tunnelled port → readable fail-closed error', /agent-tunnelled/.test(remote ?? ''), remote ?? '');
+  check('row with no protocol → readable fail-closed error', /no pump protocol set/.test(noProtocol ?? ''), noProtocol ?? '');
 
   console.log(`\n${failed === 0 ? 'ALL SIM CHECKS PASSED' : `${failed} FAILED`} (${passed} passed)`);
   process.exit(failed === 0 ? 0 : 1);

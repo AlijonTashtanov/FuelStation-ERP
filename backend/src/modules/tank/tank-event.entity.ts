@@ -46,10 +46,9 @@ export class TankEvent extends BaseEntity {
   @Column({ type: 'decimal', precision: 14, scale: 2, default: 0 })
   costAmount: number;
 
-  /** LPG litres-per-kg coefficient (`liters = kg × coef`, e.g. 1.85) in force
-   *  when this event was recorded — snapshotted so the tonnes view of history
-   *  stays stable after the settings coefficient is later changed (seasonal
-   *  mix). NULL on legacy rows → UI falls back to the current settings value. */
+  /** Litres-per-kg coefficient of the tank's product (`liters = kg × coef`, e.g.
+   *  1.33) in force when this event was recorded — snapshotted so the tonnes view
+   *  of history stays stable after the coefficient is later changed. */
   @Column({ type: 'decimal', precision: 6, scale: 4, nullable: true })
   litersPerKg: number | null;
 

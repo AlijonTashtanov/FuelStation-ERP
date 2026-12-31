@@ -5,7 +5,7 @@ export class CreateFuelTypeDto {
   @IsString() @Length(1, 64) name: string;
   @IsOptional() @IsString() @Matches(/^#[0-9a-fA-F]{6}$/, { message: 'color must be #rrggbb' }) color?: string;
   @IsOptional() @IsNumber() @Min(0) pricePerLiter?: number;
-  /** "1 kg = ? L" for this product (1–3; null = the Settings coefficient). */
+  /** "1 kg = ? L" for this product (1–3; none → the standard one of its grade). */
   @IsOptional() @IsNumber() @Min(1) @Max(3) litersPerKg?: number | null;
   @IsOptional() @IsInt() @Min(0) @Max(999) sortOrder?: number;
   @IsOptional() @IsBoolean() active?: boolean;

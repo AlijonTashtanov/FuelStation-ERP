@@ -359,9 +359,10 @@ export const simDartLinkFactory: DartLinkFactory = (opts) => {
     line = new FakeDartLine(DIALECTS[0]);
     for (let n = 1; n <= 8; n++) {
       // DART_SIM=realtech: the pumps behave like the real Real-Tech controller
-      // and count millilitres (run it with DART_VOLUME_DECIMALS=3 and
-      // DART_TOTAL_DECIMALS=3) — ~1 L/s, a price already in the pump that is
-      // not the ERP's, and a totalizer that is not zero.
+      // and count millilitres (the driver's default) — ~1 L/s, a price already in
+      // the pump that is not the ERP's, and a totalizer that is not zero. The book
+      // pumps of DART_SIM=on count centilitres: run them with
+      // DART_VOLUME_DECIMALS=2 and DART_TOTAL_DECIMALS=2.
       const pump = line.add(new FakeDartPump(n, simMode() === 'realtech' ? 10 : 1));
       pump.autoCustomer = true;
       if (simMode() === 'realtech') {

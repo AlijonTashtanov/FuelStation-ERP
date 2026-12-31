@@ -10,7 +10,7 @@
 //   Boot (from backend/, after `npx nest build`):
 //   PORT=3913 DB_DRIVER=sqlcipher DB_FILE=<tmp>/rt.db DB_DATABASE=rtbench
 //   CONFIG_ENC_KEY=<32+ chars> MULTI_TENANT=false SYNC_ROLE=off
-//   DART_SIM=realtech DART_VOLUME_DECIMALS=3 DART_TOTAL_DECIMALS=3
+//   DART_SIM=realtech   (millilitres: the driver's default, as an installed station has it)
 //   JWT_ACCESS_SECRET=<32+> JWT_REFRESH_SECRET=<32+>
 //   BOOTSTRAP_ADMIN_PASSWORD=Admin@12345 node dist/main.js
 // Usage: node test/benzin-realtech-e2e.cjs http://127.0.0.1:3913

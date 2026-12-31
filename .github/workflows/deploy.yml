@@ -1,0 +1,64 @@
+name: Deliver the Benzin release to the VPS
+
+# Nothing of this repo RUNS on the server: a petrol station syncs into the azs-erp cloud.
+# The azs-erp-admin panel only hands out this app's files, from the checkout beside it
+# (/home/silkwaylabs/azs-erp-petrol/desktop): the installer bundle of a petrol branch and
+# the update feed. So: no npm, no build, no pm2 - and never the azs-erp folder.
+on:
+  push:
+    branches: [main]
+    paths: ['desktop/releases/**', 'desktop/azs-edge-tauri-ready.zip']
+  workflow_dispatch:
+
+concurrency:
+  group: deliver-petrol
+  cancel-in-progress: false
+
+jobs:
+  deliver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Deliver via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          port: ${{ secrets.SSH_PORT || 22 }}
+          script_stop: true
+          command_timeout: 15m
+          script: |
+            set -euo pipefail
+
+            export PATH="$HOME/.nvm/versions/node/$(nvm version 2>/dev/null || echo '')/bin:$PATH" || true
+            export PATH="$HOME/.npm-global/bin:$PATH"
+
+            APP_DIR="/home/silkwaylabs/azs-erp-petrol"
+            REPO_URL="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+
+            [ -d "$APP_DIR/.git" ] || git init -q "$APP_DIR"
+            cd "$APP_DIR"
+
+            echo "==> Fetching the release files"
+            # Only the newest commit: every release adds ~70 MB that the server never needs again.
+            git fetch --depth 1 "$REPO_URL" main
+            git reset --hard FETCH_HEAD
+            git reflog expire --expire=now --all
+            git gc --prune=now --quiet
+
+            echo "==> OTA feed smoke-test"
+            # A station on 0.0.1 must be offered the version just delivered. Anything else means
+            # petrol stations silently stop updating (bad latest.json, kill-switch left on, or
+            # the admin does not read this folder), so fail the run.
+            WANT=$(node -p "JSON.parse(require('fs').readFileSync('desktop/releases/latest.json', 'utf8').replace(/^\uFEFF/, '')).version")
+            OTA_CODE=$(curl -s -o /tmp/ota-petrol.json -w '%{http_code}' --max-time 20 \
+              "https://admin.azs-erp.uz/api/edge/petrol/update/windows-x86_64/x86_64/0.0.1" || echo 000)
+            if [ "$OTA_CODE" != "200" ]; then
+              echo "ERROR: petrol OTA feed returned HTTP $OTA_CODE for 0.0.1 - stations cannot update"
+              exit 1
+            fi
+            WANT="$WANT" node -e "const m=require('/tmp/ota-petrol.json'); if(m.version!==process.env.WANT||!m.signature||!m.url.startsWith('https://admin.azs-erp.uz/api/edge/download/petrol/')){console.error('bad manifest:',JSON.stringify(m),'want',process.env.WANT);process.exit(1)}; console.log('OTA feed OK:', m.version, m.url)"
+            echo "==> Done"

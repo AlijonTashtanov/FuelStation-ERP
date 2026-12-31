@@ -7,6 +7,7 @@
 //   Boot (from backend/, after `npx nest build`):
 //   PORT=3912 DB_DRIVER=sqlcipher DB_FILE=<tmp>/dart.db DB_DATABASE=dartbench
 //   CONFIG_ENC_KEY=<32+ chars> MULTI_TENANT=false SYNC_ROLE=off DART_SIM=on
+//   DART_VOLUME_DECIMALS=2 DART_TOTAL_DECIMALS=2   (book pumps count centilitres)
 //   JWT_ACCESS_SECRET=<32+> JWT_REFRESH_SECRET=<32+>
 //   BOOTSTRAP_ADMIN_PASSWORD=Admin@12345 node dist/main.js
 // Usage: node test/benzin-dart-e2e.cjs http://127.0.0.1:3912

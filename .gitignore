@@ -45,5 +45,3 @@ desktop/edge-service/tools/nssm.exe
 azs-edge-tauri-msi-*.zip
 firmware/*
 circuit/*
-# board firmware images travel with a release, never with the source (desktop/dongle-fw/README.md)
-desktop/dongle-fw/*.pbfw

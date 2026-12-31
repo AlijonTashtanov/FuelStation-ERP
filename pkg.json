@@ -5,7 +5,6 @@
   "assets": [
     "node_modules/better-sqlite3-multiple-ciphers/build/Release/*.node",
     "node_modules/@serialport/bindings-cpp/prebuilds/win32-x64/*.node",
-    "backend/native/uzsg1/build/Release/*.node",
     "frontend/dist/**/*"
   ]
 }

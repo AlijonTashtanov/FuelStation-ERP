@@ -17,7 +17,7 @@ export type ChromeColor =
 // Premium sidebar palette — deep, sophisticated tones. The swatch is the
 // actual sidebar background so the picker previews the real chrome.
 export const CHROME_COLORS: { id: ChromeColor; swatch: string }[] = [
-  { id: 'default', swatch: 'linear-gradient(135deg,#ffffff 50%,#0f172a 50%)' },
+  { id: 'default', swatch: 'linear-gradient(180deg,#b23a0a,#7a2408 52%,#3a0f05)' },
   { id: 'slate', swatch: '#1e293b' },
   { id: 'graphite', swatch: '#18181b' },
   { id: 'indigo', swatch: '#1e1b4b' },

@@ -76,15 +76,18 @@ export function round2(n: number | string | null | undefined): number {
   return Math.round(Number(n ?? 0) * 100) / 100;
 }
 
-/* ---- LPG litres ↔ metric tonnes via the invoice-style litres-per-kg
-   coefficient ("1 kg = 1.85 L", i.e. 1/density) — the form suppliers quote. ---- */
+/* ---- Litres ↔ metric tonnes via the invoice-style litres-per-kg coefficient
+   ("1 kg = 1.33 L", i.e. 1/density) — the form suppliers quote. ---- */
+
+/** Petrol, when neither a product nor the settings say otherwise. */
+export const PETROL_LITERS_PER_KG = 1.33;
 
 /** liters / (litersPerKg × 1000) → tonnes. Sign-preserving (negative adjustments stay negative). */
 export function litersToTons(
   liters: number | string | null | undefined,
   litersPerKg: number | string | null | undefined,
 ): number {
-  const c = Number(litersPerKg) || 1.85;
+  const c = Number(litersPerKg) || PETROL_LITERS_PER_KG;
   return Number(liters ?? 0) / (c * 1000);
 }
 
@@ -93,7 +96,7 @@ export function tonsToLiters(
   tons: number | string | null | undefined,
   litersPerKg: number | string | null | undefined,
 ): number {
-  const c = Number(litersPerKg) || 1.85;
+  const c = Number(litersPerKg) || PETROL_LITERS_PER_KG;
   return Number(tons ?? 0) * 1000 * c;
 }
 

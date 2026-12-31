@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Benzin ERP",
-  "version": "1.0.58",
+  "version": "1.0.59",
   "identifier": "uz.benzin-erp.edge",
   "build": {
     "frontendDist": "../splash",
@@ -26,15 +26,17 @@
   },
   "plugins": {
     "updater": {
-      "endpoints": [],
-      "pubkey": ""
+      "endpoints": [
+        "https://admin.azs-erp.uz/api/edge/petrol/update/{{target}}/{{arch}}/{{current_version}}"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZFNkRFNUE1NUY3NEU0RkEKUldUNjVIUmZwZVZ0Ymk1VkRudkNyckxFK0RxTStyUTErUUV0SHZnK0h3dktlVjlGME9IaTF1ZDQK"
     }
   },
   "bundle": {
     "active": true,
     "targets": ["nsis"],
     "createUpdaterArtifacts": true,
-    "resources": ["resources/azs-edge.exe", "resources/dongle-fw/"],
+    "resources": ["resources/azs-edge.exe"],
     "windows": {
       "nsis": {
         "installMode": "currentUser"

@@ -33,8 +33,8 @@ export class SystemController {
 
   /** The admin OTA feed base (same one the Tauri updater polls). Derived from the
    *  station's cloud URL ({tenant}.<domain> → admin.<domain>); override EDGE_UPDATE_FEED.
-   *  Null when neither is set: Benzin has no built-in domain, and the LPG admin must
-   *  never be asked (its versions are not Benzin builds). */
+   *  Null when neither is set. The admin is shared with the LPG app, so the path below
+   *  names the petrol feed — the plain `/api/edge/update` answers with LPG versions. */
   private feedBase(): string | null {
     const env = String(this.config.get('EDGE_UPDATE_FEED') ?? '').trim();
     if (env) return env.replace(/\/+$/, '');
@@ -66,7 +66,7 @@ export class SystemController {
     const current = this.version();
     const base = this.feedBase();
     if (!isEdge || !current || !base) return { current, latest: null, available: false, reachable: false };
-    const url = `${base}/api/edge/update/windows-x86_64/x86_64/${encodeURIComponent(current)}`;
+    const url = `${base}/api/edge/petrol/update/windows-x86_64/x86_64/${encodeURIComponent(current)}`;
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 8000);

@@ -97,7 +97,7 @@ export default function FuelPage() {
         code: form.code.trim(),
         name: form.name.trim(),
         color: form.color,
-        // Empty = no own coefficient (the Settings one applies).
+        // Empty = the server writes the standard one of the grade.
         litersPerKg: form.litersPerKg.trim() === '' ? null : num(form.litersPerKg),
         sortOrder: Math.max(0, Math.round(num(form.sortOrder) || 0)),
         active: form.active,
@@ -387,7 +387,7 @@ export default function FuelPage() {
                 <Text as="div" size="2" mb="1">{t('fuel.litersPerKg')}</Text>
                 <TextField.Root
                   inputMode="decimal"
-                  placeholder="1.33"
+                  placeholder={t('fuel.litersPerKgAuto')}
                   value={typeDlg.form.litersPerKg}
                   onChange={(e) => setTypeDlg({ ...typeDlg, form: { ...typeDlg.form, litersPerKg: e.target.value } })}
                 />

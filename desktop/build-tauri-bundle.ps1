@@ -1,16 +1,15 @@
 # build-tauri-bundle.ps1 - assemble the per-fillial EDGE GUI APP bundle base.
 #
 # Produces  azs-edge-tauri-ready.zip = azs-edge-app/ { Benzin ERP_*-setup.exe +
-# install.bat + .env.example }  and copies it to azs-erp-admin/assets/edge/
-# (the admin injects a per-branch .env on download). This is the Tauri/icon
-# counterpart of build-edge-bundle.ps1 (the headless NSSM bundle).
+# install.bat + .env.example }  in desktop/ (the admin injects a per-branch .env
+# on download). This is the Tauri/icon counterpart of build-edge-bundle.ps1 (the
+# headless NSSM bundle).
 #
 #   cd desktop
 #   .\build-tauri-bundle.ps1            # uses the existing NSIS installer
 #   .\build-tauri-bundle.ps1 -Build     # full rebuild first (build.ps1 → signed installer)
 #
-# NOTE: ~140 MB → not committed; copied to admin assets for local runs, placed on
-# the server out-of-band (or EDGE_TAURI_BUNDLE_ZIP).
+# NOTE: ~35 MB, committed with every release; deploy.yml brings it to the server.
 param([switch]$Build, [string]$OutDir)
 
 $ErrorActionPreference = 'Stop'
@@ -52,7 +51,7 @@ try {
 }
 Remove-Item $stage -Recurse -Force
 
-# The zip STAYS in azs-erp (desktop/). The admin reads it via EDGE_TAURI_BUNDLE_ZIP
+# The zip STAYS in this repo (desktop/). The admin reads it from the checkout beside it
 # — no copy into the admin repo. -OutDir also drops it in a shared location.
 if ($OutDir) {
     New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -61,4 +60,4 @@ if ($OutDir) {
 }
 $size = [math]::Round((Get-Item $out).Length / 1MB, 1)
 Write-Host "DONE -> $out ($size MB)" -ForegroundColor Green
-Write-Host "Admin .env:  EDGE_TAURI_BUNDLE_ZIP=$(if ($OutDir) { Join-Path $OutDir 'azs-edge-tauri-ready.zip' } else { $out })" -ForegroundColor Gray
+Write-Host "Commit + push: deploy.yml brings it to the server. The admin needs no setting for it (its EDGE_TAURI_BUNDLE_ZIP is the LPG bundle - leave it alone)." -ForegroundColor Gray

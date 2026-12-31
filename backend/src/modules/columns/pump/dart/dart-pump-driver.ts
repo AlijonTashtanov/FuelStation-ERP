@@ -73,12 +73,14 @@ const envInt = (name: string, dflt: number): number => {
   const n = Number(process.env[name]);
   return Number.isInteger(n) && n >= 0 && n <= 4 ? n : dflt;
 };
-/** Decimal places of the pump's BCD fields. Volume is centilitres on every
- *  DART pump; the price is whole so'm on an 8-8-6 so'm display. Overridable
- *  per station if a dispenser is configured differently. */
-const VOLUME_DECIMALS = envInt('DART_VOLUME_DECIMALS', 2);
+/** Decimal places of the pump's BCD fields: as many as its own display shows. The
+ *  Real-Tech controller — the one proven on hardware — counts millilitres (10.000 L),
+ *  hence 3; a by-the-book DART pump counts centilitres (10.00 L) and needs both at 2.
+ *  Off by one, every order is poured and every fill booked TEN TIMES wrong. The price
+ *  is whole so'm on an 8-8-6 so'm display. Overridable per station. */
+const VOLUME_DECIMALS = envInt('DART_VOLUME_DECIMALS', 3);
 const PRICE_DECIMALS = envInt('DART_PRICE_DECIMALS', 0);
-const TOTAL_DECIMALS = envInt('DART_TOTAL_DECIMALS', 2);
+const TOTAL_DECIMALS = envInt('DART_TOTAL_DECIMALS', 3);
 const AUTO_AUTHORIZE = String(process.env.DART_AUTO_AUTHORIZE ?? 'on').toLowerCase() !== 'off';
 
 const scale = (decimals: number) => 10 ** decimals;

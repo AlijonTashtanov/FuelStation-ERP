@@ -16,6 +16,12 @@ Assert-NoOtherBuild
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
 $here = $PSScriptRoot
 $root = (Resolve-Path "$here\..").Path
+# The installed app accepts an update only if the public key built into it verifies it.
+# release-edge.ps1 writes that key; without it a station could never update itself.
+if ((Get-Content "$here\src-tauri\tauri.conf.json" -Raw) -match '"pubkey":\s*""') {
+    Release-BuildLock
+    throw "no updater key in tauri.conf.json yet - run release-edge.ps1 first (it writes the key)"
+}
 
 Write-Host "[1/4] build backend + frontend" -ForegroundColor Cyan
 Push-Location $root; npm run build; $rc = $LASTEXITCODE; Pop-Location
@@ -30,14 +36,6 @@ if ($rc -ne 0) { throw "npm run build:exe failed (exit $rc)" }
 Write-Host "[3/4] copy sidecar into Tauri resources" -ForegroundColor Cyan
 New-Item -ItemType Directory -Force -Path "$here\src-tauri\resources" | Out-Null
 Copy-Item "$root\backend\dist-exe\azs-edge.exe" "$here\src-tauri\resources\azs-edge.exe" -Force
-# Board firmware images (protocol v1.6): every .pbfw in desktop\dongle-fw\ ships under resources\dongle-fw\,
-# next to the exe; the backend stages them on the boards after the OTA (see desktop\dongle-fw\README.md).
-New-Item -ItemType Directory -Force -Path "$here\src-tauri\resources\dongle-fw" | Out-Null
-Get-ChildItem "$here\src-tauri\resources\dongle-fw" -File | Remove-Item -Force
-Copy-Item "$here\dongle-fw\README.md" "$here\src-tauri\resources\dongle-fw\README.md" -Force
-$pbfw = Get-ChildItem "$here\dongle-fw" -Filter *.pbfw -ErrorAction SilentlyContinue
-foreach ($f in $pbfw) { Copy-Item $f.FullName "$here\src-tauri\resources\dongle-fw\$($f.Name)" -Force }
-Write-Host ("  board firmware images: " + $(if ($pbfw) { ($pbfw | ForEach-Object { $_.Name }) -join ", " } else { "none" })) -ForegroundColor DarkGray
 
 if ($Icon) {
     Write-Host "[icon] regenerate from frontend\public\azs-mark.svg" -ForegroundColor Cyan

@@ -22,7 +22,7 @@ WebView2 runtime: present on Windows 11 (else `winget install Microsoft.EdgeWebV
 
 Tauri bundles the backend as an external binary. Produce it as a single `.exe`
 (Node SEA or `@yao-pkg/pkg`) including the native assets
-(`serialport`, `better-sqlite3-multiple-ciphers`, `uzsg1_codec.node`), then place
+(`serialport`, `better-sqlite3-multiple-ciphers`), then place
 it at `desktop/src-tauri/binaries/azs-edge-<target-triple>.exe`
 (e.g. `azs-edge-x86_64-pc-windows-msvc.exe`).
 
@@ -51,4 +51,4 @@ window/icon shell. The same backend .exe runs with or without the desktop shell
 
 Toolchain-blocked (Rust + MSVC). This folder holds the config template + steps so
 the Tauri project can be generated and wired the moment the toolchain is in place.
-The native codec (`backend/native/uzsg1`) and SQLCipher edge DB are already done.
+The SQLCipher edge DB is already done.
