@@ -1,15 +1,14 @@
 # publish-edge-release.ps1 - publish the current Tauri build as an OTA release.
 #
-# Copies the SIGNED installer + .sig into azs-erp-admin/assets/edge/releases/<ver>/
-# and writes latest.json, so installed monobloks auto-update (Tauri updater hits
-# /api/edge/update). The build MUST be signed (build.ps1 with the updater key).
+# Copies the SIGNED installer + .sig into desktop/releases/<ver>/ and writes
+# latest.json, so installed monobloks auto-update (Tauri updater hits
+# /api/edge/petrol/update). The build MUST be signed (build.ps1 with the updater key).
 #
 #   cd desktop
 #   .\publish-edge-release.ps1            # publish the built version
 #   .\publish-edge-release.ps1 -Disable   # kill-switch: stop serving updates (rollback)
 #
-# After running: commit/scp azs-erp-admin/assets/edge/releases/ to the server +
-# restart azs-erp-admin.
+# After running: commit + push desktop/releases/ - deploy.yml brings it to the server.
 param([switch]$Disable, [string]$OutDir)
 
 $ErrorActionPreference = 'Stop'
@@ -25,7 +24,7 @@ if (-not (Test-Path $sig)) { throw "Signature not found ($sig). Build with the u
 $conf = Get-Content -Raw (Join-Path $here 'src-tauri\tauri.conf.json') | ConvertFrom-Json
 $version = $conf.version
 
-# Releases STAY in azs-erp (desktop/releases/). Admin serves them via EDGE_RELEASES_DIR.
+# Releases STAY in this repo (desktop/releases/). The admin reads them from the checkout beside it.
 # -OutDir writes to a shared location instead.
 $relDir = if ($OutDir) { $OutDir } else { Join-Path $here 'releases' }
 $verDir = Join-Path $relDir $version
@@ -45,5 +44,4 @@ $manifest = [ordered]@{
 [IO.File]::WriteAllText((Join-Path $relDir 'latest.json'), ($manifest | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
 
 Write-Host "Published $version -> $verDir  (enabled=$(-not $Disable.IsPresent))" -ForegroundColor Green
-Write-Host "Admin .env:  EDGE_RELEASES_DIR=$relDir" -ForegroundColor Gray
-Write-Host "Deploy this releases/ dir to the server (scp) + restart admin." -ForegroundColor Gray
+Write-Host "Commit + push: deploy.yml brings it to the server. The admin needs no setting for it (its EDGE_RELEASES_DIR is the LPG feed - leave it alone)." -ForegroundColor Gray

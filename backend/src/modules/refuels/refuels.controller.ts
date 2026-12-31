@@ -12,11 +12,11 @@ import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RefuelsService } from './refuels.service';
-import { IsIn, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsIn, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 
 class CreateRefuelDto {
   @IsString() clientId: string;
-  @IsString() vehiclePlate: string;
+  @IsString() @MaxLength(32) vehiclePlate: string;
   @IsOptional() @IsNumber() @Min(0) liters?: number;
   @IsOptional() @IsNumber() @Min(0) amount?: number;
   @IsOptional() @IsNumber() pricePerLiter?: number;

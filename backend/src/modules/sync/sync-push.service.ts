@@ -8,6 +8,7 @@ import { SyncBootstrapService } from '../../common/sync/sync-bootstrap.service';
 import { readSyncConfig, SyncConfig } from './sync.config';
 import { postJson, SyncHttpError } from './sync-http';
 import { IngestEvent, IngestResult } from './sync-ingest.service';
+import { Shift } from '../shifts/shift.entity';
 
 /**
  * Edge → cloud outbox drain. A self-scheduling loop (not @Interval — the period
@@ -96,6 +97,7 @@ export class SyncPushService implements OnApplicationBootstrap, OnModuleDestroy 
         payload: o.payload,
         entityVersion: o.entityVersion,
       }));
+      await this.addShiftKeys(events);
 
       let result: IngestResult;
       try {
@@ -119,6 +121,39 @@ export class SyncPushService implements OnApplicationBootstrap, OnModuleDestroy 
         // Anything neither acked nor rejected stays pending for the next tick.
       }
       if (pending.length < this.cfg.batchSize) return;
+    }
+  }
+
+  /**
+   * A sale's `shiftId` is THIS station's local shift id — it means nothing in the
+   * cloud DB. Add the shift's cross-DB key (`Shift.syncId`) to every sale on its
+   * way out, so the cloud can write its own shift id. Done here, in the background
+   * sender, on a copy of the payload: the stored outbox row and the sale-booking
+   * path stay exactly as they are. A lookup that fails only costs the key (the
+   * cloud then keeps the link it has) — it never holds a sale back.
+   */
+  private async addShiftKeys(events: IngestEvent[]): Promise<void> {
+    const sales = events.filter((e) => e.entityName === 'Sale' && e.payload?.shiftId != null);
+    if (!sales.length) return;
+    try {
+      const ids = [...new Set(sales.map((e) => Number(e.payload.shiftId)).filter((n) => Number.isFinite(n)))];
+      if (!ids.length) return;
+      const found: Array<{ id: string | number; syncId: string | null }> = await this.ds
+        .getRepository(Shift)
+        .createQueryBuilder('s')
+        .withDeleted()
+        .select('s.id', 'id')
+        .addSelect('s.syncId', 'syncId')
+        .where('s.id IN (:...ids)', { ids })
+        .getRawMany();
+      const keyOf = new Map<string, string>();
+      for (const f of found) if (f.syncId) keyOf.set(String(f.id), String(f.syncId));
+      for (const e of sales) {
+        const key = keyOf.get(String(e.payload.shiftId));
+        if (key) e.payload = { ...e.payload, shiftSyncId: key };
+      }
+    } catch (e: any) {
+      this.log.warn(`shift keys not added to ${sales.length} sale event(s): ${e?.message ?? e}`);
     }
   }
 

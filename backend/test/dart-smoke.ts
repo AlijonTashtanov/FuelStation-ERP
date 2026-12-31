@@ -10,6 +10,9 @@
  *
  * Run:  npx ts-node test/dart-smoke.ts      (from backend/)
  */
+// The fake pumps below count centilitres (read by the driver when it is loaded).
+process.env.DART_VOLUME_DECIMALS = '2';
+process.env.DART_TOTAL_DECIMALS = '2';
 import 'reflect-metadata';
 import { createPumpDriver } from '../src/modules/columns/pump';
 import type { IPumpDriver } from '../src/modules/columns/pump';

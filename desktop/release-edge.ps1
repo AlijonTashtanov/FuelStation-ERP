@@ -38,14 +38,22 @@ if ($Version) {
 } else {
   $new = "$($Matches[1]).$($Matches[2]).$([int]$Matches[3] + 1)"
 }
-$raw = $raw -replace '("version":\s*")\d+\.\d+\.\d+(")', "`${1}$new`${2}"
-[IO.File]::WriteAllText($conf, $raw)
-Write-Host "=== version -> $new ===" -ForegroundColor Cyan
+$raw = $raw -replace '("version":\s*")\d+\.\d+\.\d+(")', "`${1}$new`${2}"   # written below, once the key is checked
 
 # --- 2) Signing key (from ~/.tauri) ------------------------------------------
 $keyFile  = Join-Path $env:USERPROFILE ".tauri/benzin-edge-updater.key"
 $passFile = Join-Path $env:USERPROFILE ".tauri/benzin-edge-updater.pass"
 if (-not (Test-Path $keyFile)) { throw "signing key not found: $keyFile" }
+# The installed app accepts an update only if THIS public key verifies it: an installer
+# built without it could never update itself. Refuse a CHANGED key - every station already
+# installed would reject the release.
+$pub = (Get-Content "$keyFile.pub" -Raw).Trim()
+if ($pub -cnotmatch '^dW50cnVzdGVk[A-Za-z0-9+/=]+$') { throw "not a public key: $keyFile.pub" }
+if ($raw -notmatch '"pubkey":\s*"([^"]*)"') { throw "pubkey not found in tauri.conf.json" }
+if ($Matches[1] -and $Matches[1] -cne $pub) { throw "the signing key is not the one in tauri.conf.json - installed stations would refuse this release" }
+$raw = $raw -replace '("pubkey":\s*")[^"]*(")', "`${1}$pub`${2}"
+[IO.File]::WriteAllText($conf, $raw)
+Write-Host "=== version -> $new ===" -ForegroundColor Cyan
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
 $env:TAURI_SIGNING_PRIVATE_KEY = (Get-Content $keyFile -Raw).Trim()
 $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = if (Test-Path $passFile) { (Get-Content $passFile -Raw).Trim() } else { "" }
@@ -111,7 +119,7 @@ if ($Push) {
   # unrelated happens to be staged.
   git commit -m "edge $new" -- "desktop/src-tauri/tauri.conf.json" "desktop/azs-edge-tauri-ready.zip" "desktop/releases"
   if ($LASTEXITCODE -ne 0) { throw "git commit failed (exit $LASTEXITCODE)" }
-  git push origin master
+  git push origin main
   if ($LASTEXITCODE -ne 0) { throw "git push failed - release is committed LOCALLY; pull/rebase then push manually" }
   $ErrorActionPreference = 'Stop'
   Write-Host "`n=== pushed edge $new -> deploy.yml deploys the VPS + runs the OTA smoke-test; stations install it via Settings -> Yangilash (no automatic popup) ===" -ForegroundColor Green

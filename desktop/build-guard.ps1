@@ -21,7 +21,8 @@ function Assert-NoOtherBuild {
   if (Test-Path $script:BuildLock) {
     $owner = 0
     [int]::TryParse((Get-Content $script:BuildLock -Raw).Trim(), [ref]$owner) | Out-Null
-    if ($owner -and (Get-Process -Id $owner -ErrorAction SilentlyContinue)) {
+    # $PID itself = an earlier run in this very window that stopped on an error.
+    if ($owner -and $owner -ne $PID -and (Get-Process -Id $owner -ErrorAction SilentlyContinue)) {
       throw "another build script holds the lock (PID $owner): $script:BuildLock"
     }
     Remove-Item $script:BuildLock -Force -ErrorAction SilentlyContinue   # stale lock of a crashed run

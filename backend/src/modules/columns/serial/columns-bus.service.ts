@@ -1065,8 +1065,8 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
     // A row with no pump protocol has no driver in this build (pump-driver.factory.ts):
     // its port is left alone — the bookkeeping of a rejected port, once per column.
     if (!simulated && column.protocol !== 'dart') {
-      if (!this.failedColumns.has(key)) {
-        this.failedColumns.add(key);
+      if (!this.failedColumns.has(`${key} no protocol`)) {
+        this.failedColumns.add(`${key} no protocol`);
         await this.repo.update({ id: column.id }, { connected: false }).catch(() => undefined);
         this.log.warn(`column ${column.number} (${column.comPort}) not connected: no pump protocol set — only Wayne DART is supported`);
       }

@@ -12,13 +12,13 @@ import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AttendanceService } from './attendance.service';
-import { IsIn, IsOptional, IsString } from 'class-validator';
+import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 
 class RecordDto {
   @IsString() userId: string;
   @IsIn(['check_in', 'check_out', 'break_start', 'break_end'])
   kind: 'check_in' | 'check_out' | 'break_start' | 'break_end';
-  @IsOptional() @IsString() note?: string;
+  @IsOptional() @IsString() @MaxLength(255) note?: string;
 }
 
 @Controller('attendance')

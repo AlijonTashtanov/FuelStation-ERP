@@ -6,6 +6,11 @@ REM  Benzin ERP Edge — GUI ilova (Tauri) o'rnatuvchi.
 REM  currentUser install → UAC yo'q. Sozlama %APPDATA% ga.
 REM ============================================================
 
+REM --- 0) Propan dasturi (AZS ERP) bor kompyuterga O'RNATILMAYDI ---
+REM  Ikkala dastur bitta portda ishlaydi va bir-birining backendini yopadi: ishlab
+REM  turgan propan stansiyasi to'xtab qoladi. Benzin uchun alohida kompyuter kerak.
+if exist "%LOCALAPPDATA%\AZS ERP\AZS ERP.exe" goto :propan_bor
+
 REM --- 1) Sozlamani joylash (ilova ishga tushishidan OLDIN) ---
 REM  %PROGRAMDATA% - NSIS o'chirmaydigan doimiy joy (reinstall/OTA config+DB'ni saqlaydi).
 set "CFGDIR=%PROGRAMDATA%\Benzin ERP"
@@ -69,3 +74,12 @@ echo  Login + parol: OQING.txt
 echo  (Ochilmasa - ikonkani qo'lda bosing.)
 echo ============================================================
 pause
+exit /b 0
+
+:propan_bor
+echo.
+echo [XATO] Bu kompyuterda AZS ERP (propan) dasturi o'rnatilgan.
+echo   Benzin ERP alohida kompyuterga o'rnatiladi. Hech narsa o'zgartirilmadi.
+echo.
+pause
+exit /b 1

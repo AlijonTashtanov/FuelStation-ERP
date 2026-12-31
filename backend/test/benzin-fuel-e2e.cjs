@@ -70,7 +70,21 @@ async function waitFor(fn, timeoutMs = 20000, stepMs = 300) {
   check('duplicate fuel code refused', dup.status === 400, JSON.stringify(dup.body));
   const badCoef = await api('POST', '/fuel/types', { code: 'DT', name: 'Dizel', litersPerKg: 0.84 });
   check('a density (0.84) typed as "1 kg = ? L" is refused', badCoef.status === 400, JSON.stringify(badCoef.body));
+  // Left empty → the standard value of the grade, never the LPG one (1.85).
+  const standard = {};
+  for (const code of ['AI-80', 'AI-98', 'DT', 'Дизель', 'Benzin', 'AI-92 Oddiy']) {
+    const r = await api('POST', '/fuel/types', { code, name: code });
+    standard[code] = Number(r.body?.litersPerKg);
+    await api('DELETE', `/fuel/types/${r.body?.id}`);
+  }
+  check('no "1 kg = ? L" typed → the standard of the grade', JSON.stringify(standard) === JSON.stringify({ 'AI-80': 1.4, 'AI-98': 1.31, DT: 1.19, 'Дизель': 1.19, Benzin: 1.33, 'AI-92 Oddiy': 1.36 }), JSON.stringify(standard));
+  const cleared = await api('PATCH', `/fuel/types/${ai92.body.id}`, { litersPerKg: null });
+  const typed = await api('PATCH', `/fuel/types/${ai92.body.id}`, { litersPerKg: 1.34 });
+  check('cleared → the standard again (AI-92: 1.36); a typed value wins (1.34)', Number(cleared.body?.litersPerKg) === 1.36 && Number(typed.body?.litersPerKg) === 1.34, JSON.stringify([cleared.body?.litersPerKg, typed.body?.litersPerKg]));
+  await api('PATCH', `/fuel/types/${ai92.body.id}`, { sortOrder: 1 });
   const types = await api('GET', '/fuel/types');
+  const kept = Number(types.body?.find?.((f) => f.code === 'AI-92')?.litersPerKg);
+  check('…and an edit that does not mention it leaves it alone (1.34)', kept === 1.34, String(kept));
   check('list fuel types = 2', Array.isArray(types.body) && types.body.length === 2);
 
   // tanks
@@ -84,12 +98,12 @@ async function waitFor(fn, timeoutMs = 20000, stepMs = 300) {
   const d95 = await api('POST', '/tank/events', { type: 'delivery', tankId: String(t95.body.id), liters: 5000, costAmount: 60000000 });
   check('delivery into tank 1', d92.status === 201 && Number(d92.body?.litersAfter) === 10000 && d92.body?.fuelCode === 'AI-92', JSON.stringify(d92.body));
   check('delivery into tank 2', d95.status === 201 && Number(d95.body?.litersAfter) === 5000, JSON.stringify(d95.body));
-  check('delivery into the AI-92 tank snapshots its own coefficient (1.33)', Number(d92.body?.litersPerKg) === 1.33, JSON.stringify(d92.body?.litersPerKg));
-  check('…the AI-95 tank (no coefficient) falls back to Settings (1.85)', Number(d95.body?.litersPerKg) === 1.85, JSON.stringify(d95.body?.litersPerKg));
+  check('delivery into the AI-92 tank snapshots its own coefficient (1.34)', Number(d92.body?.litersPerKg) === 1.34, JSON.stringify(d92.body?.litersPerKg));
+  check('…the AI-95 tank (none typed) the standard one (1.33)', Number(d95.body?.litersPerKg) === 1.33, JSON.stringify(d95.body?.litersPerKg));
   let tanks = (await api('GET', '/fuel/tanks')).body;
   const tank = (n) => tanks.find((t) => t.number === n);
   check('tank 1 level 10000, avg cost 10000', tank(1)?.liters === 10000 && tank(1)?.avgCostPerLiter === 10000, JSON.stringify(tank(1)));
-  check('the tank list carries its product coefficient (1.33 / null)', tank(1)?.litersPerKg === 1.33 && tank(2)?.litersPerKg === null, JSON.stringify({ a: tank(1)?.litersPerKg, b: tank(2)?.litersPerKg }));
+  check('the tank list carries its product coefficient (1.34 / 1.33)', tank(1)?.litersPerKg === 1.34 && tank(2)?.litersPerKg === 1.33, JSON.stringify({ a: tank(1)?.litersPerKg, b: tank(2)?.litersPerKg }));
   check('tank 2 level 5000, avg cost 12000', tank(2)?.liters === 5000 && tank(2)?.avgCostPerLiter === 12000, JSON.stringify(tank(2)));
   const legacy = (await api('GET', '/tank')).body;
   check('legacy settings tank untouched (0)', Number(legacy?.tankLiters) === 0 && legacy?.tanks?.length === 2, JSON.stringify(legacy).slice(0, 200));

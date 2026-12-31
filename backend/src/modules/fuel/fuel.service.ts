@@ -11,6 +11,7 @@ import { SettingsService, PriceActor } from '../settings/settings.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { ColumnsBusService } from '../columns/serial/columns-bus.service';
 import { CreateFuelTypeDto, CreateTankDto, UpdateFuelTypeDto, UpdateTankDto } from './dto/fuel.dto';
+import { standardLitersPerKg } from './standard-coefficient';
 
 /** What a sale needs to know about the nozzle it came from. Every field is
  *  null/0 for a nozzle that has no fuel type / tank configured yet. */
@@ -82,7 +83,13 @@ export class FuelService {
     const code = dto.code.trim();
     await this.assertCodeFree(code);
     const saved = await this.types.save(
-      this.types.create({ ...dto, code, name: dto.name.trim(), pricePerLiter: dto.pricePerLiter ?? 0 }),
+      this.types.create({
+        ...dto,
+        code,
+        name: dto.name.trim(),
+        pricePerLiter: dto.pricePerLiter ?? 0,
+        litersPerKg: dto.litersPerKg ?? standardLitersPerKg(code),
+      }),
     );
     if (Number(saved.pricePerLiter) > 0) {
       await this.recordPriceChange(saved, 0, Number(saved.pricePerLiter), actor);
@@ -97,7 +104,10 @@ export class FuelService {
       await this.assertCodeFree(dto.code, id);
     }
     if (dto.name !== undefined) dto.name = dto.name.trim();
-    Object.assign(t, dto);
+    // A field that was not sent is `undefined` here: the coefficient then stays as
+    // stored; cleared (null) or never set → the standard one of the grade.
+    const litersPerKg = dto.litersPerKg === undefined ? t.litersPerKg : dto.litersPerKg;
+    Object.assign(t, dto, { litersPerKg: litersPerKg ?? standardLitersPerKg(dto.code ?? t.code) });
     return this.types.save(t);
   }
 
@@ -196,8 +206,8 @@ export class FuelService {
         fuelName: ft?.name ?? null,
         fuelColor: ft?.color ?? null,
         pricePerLiter: ft ? Number(ft.pricePerLiter) : 0,
-        // "1 kg = ? L" of the tank's product; null → the Settings coefficient.
-        litersPerKg: ft?.litersPerKg != null ? Number(ft.litersPerKg) : null,
+        // "1 kg = ? L" of the tank's product; null (no product) → the Settings coefficient.
+        litersPerKg: ft ? Number(ft.litersPerKg) || standardLitersPerKg(ft.code) : null,
       };
     });
   }
@@ -224,15 +234,15 @@ export class FuelService {
   }
 
   /** "1 kg = ? L" of the product in a tank — the litres ↔ tonnes coefficient its
-   *  events are snapshotted with. null (no tank / no product / none set) → the
-   *  caller falls back to the Settings coefficient. Never throws. */
+   *  events are snapshotted with; a product with none set has its standard one. null
+   *  (no tank / no product) → the caller falls back to the Settings coefficient.
+   *  Never throws. */
   async litersPerKgForTank(tankId: string | null | undefined): Promise<number | null> {
     if (tankId == null || tankId === '') return null;
     const tank = await this.tanks.findOne({ where: { id: String(tankId) }, select: ['id', 'fuelTypeId'] }).catch(() => null);
     if (tank?.fuelTypeId == null) return null;
     const ft = await this.types.findOne({ where: { id: tank.fuelTypeId }, withDeleted: true }).catch(() => null);
-    const v = Number(ft?.litersPerKg);
-    return v > 0 ? v : null;
+    return ft ? Number(ft.litersPerKg) || standardLitersPerKg(ft.code) : null;
   }
 
   /** Local tank for a cross-DB syncId (a CEO-panel row names its tank by it). */

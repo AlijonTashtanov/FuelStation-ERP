@@ -24,7 +24,7 @@ import type { PAY_METHOD } from '@/types';
 import { useApiMutation } from '@/hooks/useApiMutation';
 import { useColumnCounter } from '@/hooks/useColumnCounter';
 import { toast } from '@/store/toast';
-import { fmt902, fmtLiveAmount, fmtLiveLiters, fmtTons, litersToTons } from '@/utils/format';
+import { fmt902, fmtLiveAmount, fmtLiveLiters, fmtTons, litersToTons, PETROL_LITERS_PER_KG } from '@/utils/format';
 import { isShiftStale } from '@/utils/shift';
 import { AlertIcon, PlayIcon, PowerIcon } from '@/components/statIcons';
 
@@ -458,8 +458,8 @@ const TankPanel = memo(function TankPanel({ tank, t }: { tank: TankInfo | undefi
   const tankDeficit = Number(tank?.tankLiters ?? 0) < 0;
   const tankLevel: 'critical' | 'low' | 'ok' =
     tankPct < 5 ? 'critical' : tankPct < 15 ? 'low' : 'ok';
-  // Litres ↔ tonnes coefficient ("1 kg = 1.85 L") from Settings, via /tank.
-  const tankCoef = Number(tank?.lpgLitersPerKg) || 1.85;
+  // Litres ↔ tonnes coefficient of a tank with no product: from Settings, via /tank.
+  const tankCoef = Number(tank?.lpgLitersPerKg) || PETROL_LITERS_PER_KG;
   // Whole-litre display for the tank card ("30,000" not "30,000.00").
   const fmtL0 = (n: number | string | null | undefined) =>
     Math.round(Number(n ?? 0)).toLocaleString();

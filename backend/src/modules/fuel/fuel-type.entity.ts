@@ -32,9 +32,9 @@ export class FuelType extends BaseEntity {
   pricePerLiter: number;
 
   /** Litres per kilogram of THIS product ("1 kg = ? L": petrol ≈ 1.33, diesel
-   *  ≈ 1.19) — the litres ↔ tonnes conversion for its tanks' deliveries, same
-   *  convention as the LPG edition's `settings.lpgLitersPerKg`. NULL → that
-   *  Settings coefficient (the fallback). Snapshotted onto each tank event. */
+   *  ≈ 1.19) — the litres ↔ tonnes conversion for its tanks' deliveries. Left empty
+   *  → FuelService writes the standard one of the grade (standard-coefficient.ts);
+   *  NULL only on rows older than that. Snapshotted onto each tank event. */
   @Column({ type: 'decimal', precision: 6, scale: 4, nullable: true })
   litersPerKg: number | null;
 

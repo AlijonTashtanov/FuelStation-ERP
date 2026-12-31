@@ -48,14 +48,14 @@ export class Settings {
   @Column({ type: 'decimal', precision: 14, scale: 3, default: 10000 })
   tankCapacityLiters: number;
 
-  /** LPG litres-per-kg coefficient — the litres ↔ tonnes conversion factor used
-   *  everywhere the UI shows/accepts tonnes (Settings, Tank page, deliveries):
-   *  `liters = kg × coef`. Stored in the EXACT form supplier invoices quote it
-   *  ("1 kg = 1.85 L", i.e. 1/density) so the operator copies the invoice number
-   *  verbatim — no mental inversion. Varies by season/batch, operator-adjustable.
+  /** General litres-per-kg coefficient — the litres ↔ tonnes conversion of a tank
+   *  with no product; a tank with one uses the product's (`FuelType.litersPerKg`).
+   *  `liters = kg × coef`, stored in the EXACT form supplier invoices quote it
+   *  ("1 kg = 1.33 L", i.e. 1/density) so the operator copies the invoice number
+   *  verbatim — no mental inversion. The name is the LPG edition's, the default not.
    *  Edge-OWNED like `pricePerLiter` (each station's mix is its own) —
    *  deliberately NOT in SETTINGS_AUTHORITATIVE_FIELDS. */
-  @Column({ type: 'decimal', precision: 6, scale: 4, default: 1.85 })
+  @Column({ type: 'decimal', precision: 6, scale: 4, default: 1.33 })
   lpgLitersPerKg: number;
 
   /** @deprecated Min fill is liters-only now (minFillLiters). Column kept to

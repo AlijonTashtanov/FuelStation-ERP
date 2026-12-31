@@ -905,6 +905,9 @@ export default function Columns() {
                 <Badge color="green" size="2">{fmt902(testedLifetime)} L</Badge>
               </Flex>
             )}
+            {testedLifetime != null && form.protocol === 'dart' && (
+              <span className="azs-form-hint">{t('columns.compareCounter')}</span>
+            )}
 
             {/* Device identity — manual, from the board sticker / service menu.
                 Used for the equipment log + anti-tamper (board-swap) audit. */}

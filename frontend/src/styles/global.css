@@ -117,26 +117,25 @@ body { background: var(--gray-1); color: var(--gray-12); }
 /* Narrow screens: drop the centre clock so it can't overlap the clusters. */
 @media (max-width: 860px) { .azs-clock { display: none; } }
 
-/* Sidebar header brand — the AZS ERP mark/wordmark, links home. Expanded shows
+/* Sidebar header brand — the BENZIN ERP mark/wordmark, links home. Expanded shows
    the wordmark; the 64px rail shows the square badge. */
 .azs-brand-link {
   display: inline-flex; align-items: center;
-  padding: 2px 4px; border-radius: 8px;
+  padding: 2px 4px; border-radius: 8px; text-decoration: none;
   transition: background 120ms ease;
 }
 .azs-brand-link:hover { background: var(--azs-chrome-hover, var(--gray-3)); }
 
-/* Brand wordmark — mark + "AZS"/"ERP", both coordinated to the sidebar palette
-   via the brand inks (ink-2 = light "AZS", ink = bright "ERP"). */
+/* Brand wordmark — mark + "BENZIN"/"ERP", both coordinated to the sidebar palette
+   via the brand inks (ink-2 = light "BENZIN", ink = bright "ERP"). */
 .logo { display: inline-flex; align-items: center; gap: 10px; }
-/* The mark is a fixed warm-gold flame (set in Logo.tsx / azs-mark.svg); only
+/* The mark is a fixed burning badge (set in Logo.tsx / azs-mark.svg); only
    the wordmark text below recolours with the palette. */
 .logo-mark { display: block; flex-shrink: 0; }
 .logo__text { display: flex; flex-direction: column; line-height: 1.05; }
 .logo__name {
   font-weight: 700; font-size: 18px; letter-spacing: .02em;
-  /* "AZS" → light ink on colored chromes; falls back to the panel text colour
-     on the default chrome / login so it stays readable. */
+  /* "BENZIN" → light ink on every chrome. */
   color: var(--azs-brand-ink-2, inherit);
 }
 .logo__name b { color: var(--azs-brand-ink, var(--azs-brand)); font-weight: 700; }
@@ -190,6 +189,12 @@ body { background: var(--gray-1); color: var(--gray-12); }
 
 /* Premium chrome presets (sidebar + topbar fixed color, ignore light/dark mode).
    Deep, designer tones; each carries a coordinated --azs-brand-ink for "ERP". */
+/* The default is Benzin ERP's own: fire, where the LPG app is white, so nobody mixes
+   the two up. Only the app's identity burns — buttons keep the indigo accent, because
+   an orange one sits too close to the red "Stop". */
+html[data-chrome="default"]  { --azs-chrome-bg:linear-gradient(180deg,#b23a0a 0%,#7a2408 52%,#3a0f05 100%); --azs-chrome-fg:#fff1e6; --azs-chrome-fg-muted:rgba(255,237,213,.72); --azs-chrome-hover:rgba(255,255,255,.1); --azs-chrome-active:rgba(255,255,255,.2); --azs-chrome-active-fg:#ffffff; --azs-chrome-border:rgba(255,255,255,.12); --azs-brand-ink:#ffc04d; --azs-brand-ink-2:#fff1e6; }
+/* The menu icons' own colours (navIcons.tsx) sink into the fire — one cream tone. */
+html[data-chrome="default"] .azs-nav-icon svg { color:#ffd7b0 !important; }
 html[data-chrome="slate"]    { --azs-chrome-bg:#1e293b; --azs-chrome-fg:#f1f5f9; --azs-chrome-fg-muted:rgba(241,245,249,.55); --azs-chrome-hover:rgba(255,255,255,.07); --azs-chrome-active:rgba(255,255,255,.14); --azs-chrome-active-fg:#ffffff; --azs-chrome-border:rgba(255,255,255,.08); --azs-brand-ink:#38bdf8; --azs-brand-ink-2:#bae6fd; }
 html[data-chrome="graphite"] { --azs-chrome-bg:#18181b; --azs-chrome-fg:#e4e4e7; --azs-chrome-fg-muted:rgba(228,228,231,.55); --azs-chrome-hover:rgba(255,255,255,.06); --azs-chrome-active:rgba(255,255,255,.13); --azs-chrome-active-fg:#ffffff; --azs-chrome-border:rgba(255,255,255,.07); --azs-brand-ink:#fbbf24; --azs-brand-ink-2:#fde68a; }
 html[data-chrome="indigo"]   { --azs-chrome-bg:#1e1b4b; --azs-chrome-fg:#e0e7ff; --azs-chrome-fg-muted:rgba(224,231,255,.6);  --azs-chrome-hover:rgba(255,255,255,.08); --azs-chrome-active:rgba(255,255,255,.16); --azs-chrome-active-fg:#ffffff; --azs-chrome-border:rgba(255,255,255,.08); --azs-brand-ink:#818cf8; --azs-brand-ink-2:#c7d2fe; }

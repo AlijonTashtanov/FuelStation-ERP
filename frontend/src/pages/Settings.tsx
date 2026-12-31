@@ -20,7 +20,7 @@ import { toast } from '@/store/toast';
 import { useApiMutation } from '@/hooks/useApiMutation';
 import NumberField from '@/components/NumberField';
 import FuelPriceFields, { type PricedFuelType } from '@/components/FuelPriceFields';
-import { litersToTons, round3, tonsToLiters } from '@/utils/format';
+import { litersToTons, PETROL_LITERS_PER_KG, round3, tonsToLiters } from '@/utils/format';
 import { SystemSettingsCard } from '@/components/SystemSettingsCard';
 import { useUIStore, CHROME_COLORS, ChromeColor } from '@/store/ui';
 
@@ -81,8 +81,8 @@ export default function Settings() {
       setForm({
         ...data,
         pricePerLiter: Math.round(Number(data.pricePerLiter ?? 0)),
-        // DECIMAL(6,4) arrives as "1.8500" — normalise so the field shows 1.85.
-        lpgLitersPerKg: Number(data.lpgLitersPerKg) || 1.85,
+        // DECIMAL(6,4) arrives as "1.3300" — normalise so the field shows 1.33.
+        lpgLitersPerKg: Number(data.lpgLitersPerKg) || PETROL_LITERS_PER_KG,
         // tankCapacityLiters stays CANONICAL (3-decimal) in form state —
         // whole-litre display happens at the input layer, and saveTank only
         // sends it when actually edited. (The live level `tankLiters` is not
@@ -192,16 +192,16 @@ export default function Settings() {
       autoSbrosDose: form.autoSbrosDose !== false,
     });
 
-  // Litres ↔ tonnes conversion coefficient (invoice-style "1 kg = 1.85 L") for
+  // Litres ↔ tonnes conversion coefficient (invoice-style "1 kg = 1.33 L") for
   // the tank card. The tonne inputs are DERIVED views over the canonical litre
   // values — the backend only ever stores litres, so nothing downstream
   // (sales, statistics, sync) changes.
-  const coef = Number(form.lpgLitersPerKg) || 1.85;
+  const coef = Number(form.lpgLitersPerKg) || PETROL_LITERS_PER_KG;
 
   const saveTank = () => {
     // Coefficient must be a real litres-per-kg value (1–3, mirrors the DTO):
     // reject the density inversion (0.54) and an emptied field HERE with a
-    // translated message, instead of silently saving 1.85 or letting the DTO
+    // translated message, instead of silently saving the default or letting the DTO
     // 400 the whole card with a raw English error.
     const coefTyped = Number(form.lpgLitersPerKg);
     if (!(coefTyped >= 1 && coefTyped <= 3)) {

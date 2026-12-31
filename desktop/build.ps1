@@ -16,6 +16,12 @@ Assert-NoOtherBuild
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
 $here = $PSScriptRoot
 $root = (Resolve-Path "$here\..").Path
+# The installed app accepts an update only if the public key built into it verifies it.
+# release-edge.ps1 writes that key; without it a station could never update itself.
+if ((Get-Content "$here\src-tauri\tauri.conf.json" -Raw) -match '"pubkey":\s*""') {
+    Release-BuildLock
+    throw "no updater key in tauri.conf.json yet - run release-edge.ps1 first (it writes the key)"
+}
 
 Write-Host "[1/4] build backend + frontend" -ForegroundColor Cyan
 Push-Location $root; npm run build; $rc = $LASTEXITCODE; Pop-Location

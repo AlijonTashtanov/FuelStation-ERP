@@ -18,7 +18,7 @@ import DateRangePicker, {
   presetRange,
 } from '@/components/DateRangePicker';
 import { useUrlState } from '@/hooks/useUrlState';
-import { fmtLiters, fmtTons, litersToTons, round2, round3, tonsToLiters } from '@/utils/format';
+import { fmtLiters, fmtTons, litersToTons, PETROL_LITERS_PER_KG, round2, round3, tonsToLiters } from '@/utils/format';
 
 interface TankSnapshot {
   tankLiters: number;
@@ -200,10 +200,10 @@ export default function Tank() {
     : 0;
   const deficit = Number(snap?.tankLiters ?? 0) < 0;
   // Litres ↔ tonnes coefficient (invoice-style "1 kg = ? L") of the SELECTED
-  // tank's product — petrol and diesel differ — else the Settings one (the
-  // legacy tank / a product with none set). The dialog's tonne/price-per-tonne
+  // tank's product — petrol and diesel differ — else the Settings one (a tank
+  // with no product). The dialog's tonne/price-per-tonne
   // fields are DERIVED views: the backend still receives litres + total cost.
-  const coef = Number(selTank?.litersPerKg) || Number(snap?.lpgLitersPerKg) || 1.85;
+  const coef = Number(selTank?.litersPerKg) || Number(snap?.lpgLitersPerKg) || PETROL_LITERS_PER_KG;
   // Whole-litre display for the KPI cards ("30,000" not "30,000.00") — the
   // history table below keeps full 2-decimal precision for reconciliation.
   const fmtL0 = (n: number | string | null | undefined) =>
@@ -354,10 +354,7 @@ export default function Tank() {
                         {Number(e.liters) >= 0 ? '+' : ''}{fmtLiters(e.liters)}
                         {/* Tonnes at the coefficient IN FORCE when the row was
                             written — a later seasonal change never rewrites
-                            delivered history. Legacy NULL rows fall back to the
-                            1.85 default INSIDE litersToTons — the same fallback
-                            the CEO panel applies, so owner and operator always
-                            reconcile identical tonne figures. */}
+                            delivered history. */}
                         <div style={{ fontSize: 12, color: 'var(--gray-11)' }}>
                           {Number(e.liters) >= 0 ? '+' : ''}{fmtTons(litersToTons(e.liters, e.litersPerKg))} t
                         </div>

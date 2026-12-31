@@ -4,7 +4,7 @@ import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { TankService } from './tank.service';
-import { IsIn, IsNumber, IsOptional, IsString, Min, MinLength } from 'class-validator';
+import { IsIn, IsNumber, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
 
 class TankRecordDto {
   @IsIn(['delivery', 'manual_adjust', 'inventory']) type: 'delivery' | 'manual_adjust' | 'inventory';
@@ -16,8 +16,8 @@ class TankRecordDto {
    *  write time, so a stale page snapshot can't skew the delta. */
   @IsOptional() @IsNumber() @Min(0) measuredLiters?: number;
   @IsOptional() @IsNumber() costAmount?: number;
-  @IsOptional() @IsString() supplier?: string;
-  @IsOptional() @IsString() documentNumber?: string;
+  @IsOptional() @IsString() @MaxLength(128) supplier?: string;
+  @IsOptional() @IsString() @MaxLength(64) documentNumber?: string;
   @IsOptional() @IsString() note?: string;
 }
 
