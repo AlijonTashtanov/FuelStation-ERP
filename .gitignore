@@ -43,5 +43,6 @@ desktop/edge-service/tools/nssm.exe
 
 # downloaded per-fillial test bundles (root)
 azs-edge-tauri-msi-*.zip
+benzin-edge-tauri-*.zip
 firmware/*
 circuit/*

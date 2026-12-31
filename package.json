@@ -13,7 +13,7 @@
     "dev:frontend": "npm --workspace frontend run dev",
     "build": "npm --workspace backend run build && npm --workspace frontend run build",
     "build:obfuscate": "npm --workspace backend run build:obfuscate && npm --workspace frontend run build:obfuscate",
-    "build:exe": "npm run build && npx pkg backend/dist/main.js --config pkg.json --output backend/dist-exe/azs-edge.exe",
+    "build:exe": "npm run build && npx pkg backend/dist/main.js --config pkg.json --output backend/dist-exe/benzin-edge.exe",
     "start": "npm --workspace backend run start:prod",
     "lint": "npm --workspace backend run lint && npm --workspace frontend run lint"
   },

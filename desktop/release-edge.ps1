@@ -1,6 +1,6 @@
 # release-edge.ps1 — one-command LOCAL edge release (free; no CI minutes, no secrets).
 #
-# Auto-bumps the patch version, builds azs-edge.exe (pkg) + the signed Tauri
+# Auto-bumps the patch version, builds benzin-edge.exe (pkg) + the signed Tauri
 # installer, stages the per-fillial bundle zip + OTA release, and `git add`s the
 # version + bundle. You then: git commit && git push  → deploy.yml syncs it to the VPS.
 #
@@ -68,15 +68,15 @@ $ErrorActionPreference = 'Continue'
 npm run build:exe
 if ($LASTEXITCODE -ne 0) { throw "npm run build:exe failed (exit $LASTEXITCODE)" }
 $ErrorActionPreference = 'Stop'
-$exe = Join-Path $root "backend/dist-exe/azs-edge.exe"
-if (-not (Test-Path $exe)) { throw "azs-edge.exe was not produced" }
+$exe = Join-Path $root "backend/dist-exe/benzin-edge.exe"
+if (-not (Test-Path $exe)) { throw "benzin-edge.exe was not produced" }
 # The exe must BOOT before it goes anywhere near the installer (torn pkg payload = 1.0.57 incident).
 & (Join-Path $PSScriptRoot 'verify-edge-exe.ps1') -Exe $exe
 New-Item -ItemType Directory -Force (Join-Path $PSScriptRoot "src-tauri/resources") | Out-Null
-$exeRes = Join-Path $PSScriptRoot "src-tauri/resources/azs-edge.exe"
+$exeRes = Join-Path $PSScriptRoot "src-tauri/resources/benzin-edge.exe"
 Copy-Item $exe $exeRes -Force
 if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne (Get-FileHash $exeRes -Algorithm SHA256).Hash) {
-  throw "resources/azs-edge.exe differs from backend/dist-exe/azs-edge.exe right after the copy - another writer is active"
+  throw "resources/benzin-edge.exe differs from backend/dist-exe/benzin-edge.exe right after the copy - another writer is active"
 }
 
 # --- 4) Tauri build (clean stale installers first) ---------------------------

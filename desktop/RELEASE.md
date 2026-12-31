@@ -27,7 +27,7 @@ cd C:\Users\ramic\Projects\azs-erp-petrol\desktop
 .\release-edge.ps1 -Push
 ```
 
-Avtomatik: `version++` (tauri.conf.json) → `build:exe` (backend+frontend → azs-edge.exe) → `cargo tauri build` (imzolangan installer + .sig) → OTA publish (`latest.json`, BOM'siz) → eski release prune → **commit + push** → `deploy.yml` (reliz fayllarini serverga yetkazadi + OTA smoke-test).
+Avtomatik: `version++` (tauri.conf.json) → `build:exe` (backend+frontend → benzin-edge.exe) → `cargo tauri build` (imzolangan installer + .sig) → OTA publish (`latest.json`, BOM'siz) → eski release prune → **commit + push** → `deploy.yml` (reliz fayllarini serverga yetkazadi + OTA smoke-test).
 Vaqt: ~10–15 daqiqa.
 
 ## 2. Tekshirish

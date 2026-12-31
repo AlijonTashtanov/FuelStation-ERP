@@ -7,7 +7,7 @@
 # REPLACES the agent bundle.
 #
 #   cd desktop
-#   .\build-edge-bundle.ps1            # uses an existing backend\dist-exe\azs-edge.exe
+#   .\build-edge-bundle.ps1            # uses an existing backend\dist-exe\benzin-edge.exe
 #   .\build-edge-bundle.ps1 -Build     # also (re)builds the exe (npm run build:exe)
 #
 # NOTE: the exe is ~140 MB, so azs-edge-ready.zip is NOT committed to git. The
@@ -18,13 +18,13 @@ param([switch]$Build, [string]$OutDir)
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $root = (Resolve-Path "$here\..").Path
-$exe  = Join-Path $root 'backend\dist-exe\azs-edge.exe'
+$exe  = Join-Path $root 'backend\dist-exe\benzin-edge.exe'
 
 if ($Build -or -not (Test-Path $exe)) {
-    Write-Host "[1/3] building azs-edge.exe (npm run build:exe)" -ForegroundColor Cyan
+    Write-Host "[1/3] building benzin-edge.exe (npm run build:exe)" -ForegroundColor Cyan
     Push-Location $root; npm run build:exe; Pop-Location
 }
-if (-not (Test-Path $exe)) { throw "azs-edge.exe not found at $exe (run with -Build)." }
+if (-not (Test-Path $exe)) { throw "benzin-edge.exe not found at $exe (run with -Build)." }
 
 Write-Host "[2/3] staging bundle" -ForegroundColor Cyan
 $stage = Join-Path $env:TEMP "azs-edge-bundle-$PID"

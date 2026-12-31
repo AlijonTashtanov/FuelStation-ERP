@@ -40,6 +40,7 @@ import {
   DLE,
 } from '../src/modules/columns/pump/dart/dart-codec';
 import { FakeDartLine, FakeDartPump } from '../src/modules/columns/pump/dart/dart-sim-line';
+import { isLpgDevicePort } from '../src/modules/columns/pump/pump-driver.factory';
 
 let passed = 0;
 let failed = 0;
@@ -542,6 +543,13 @@ async function main(): Promise<void> {
   check('the port closes with its last nozzle', line.closed === true);
   check('nothing was ever written but frames to addresses 50h..6Fh', line.written.every((w) => w[0] >= 0x50 && w[0] <= 0x6f));
   line.dispose();
+
+  // One monoblock may run the LPG app too: its devices are never offered as ports.
+  check(
+    'the LPG app\'s boards are not ports of this app; any other adapter is',
+    isLpgDevicePort({ vendorId: '0483', productId: '5740' }) && isLpgDevicePort({ vendorId: '0E6A', productId: '0122' }) &&
+      !isLpgDevicePort({ vendorId: '1a86', productId: '7523' }) && !isLpgDevicePort({}),
+  );
 
   console.log(failed === 0 ? `\nALL DART CHECKS PASSED (${passed} passed)` : `\n${failed} FAILED, ${passed} passed`);
   process.exit(failed === 0 ? 0 : 1);

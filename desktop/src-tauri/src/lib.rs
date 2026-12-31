@@ -41,18 +41,24 @@ struct Flags {
     updating: AtomicBool,
 }
 
-/// Resolve the bundled sidecar exe (bundled: <resources>/resources/azs-edge.exe;
-/// dev: <src-tauri>/resources/azs-edge.exe).
+/// This app's own backend name and port. The LPG app (AZS ERP) may run on the same
+/// monoblock: it kills `azs-edge.exe` by name and whatever listens on port 3001, so
+/// this app owns neither of them, and kills only what is named here.
+const SIDECAR: &str = "benzin-edge.exe";
+const PORT: u16 = 3002;
+
+/// Resolve the bundled sidecar exe (bundled: <resources>/resources/<SIDECAR>;
+/// dev: <src-tauri>/resources/<SIDECAR>).
 fn sidecar_path(app: &tauri::App) -> PathBuf {
     if let Ok(dir) = app.path().resource_dir() {
-        let p = dir.join("resources").join("azs-edge.exe");
+        let p = dir.join("resources").join(SIDECAR);
         if p.exists() {
             return p;
         }
     }
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("resources")
-        .join("azs-edge.exe")
+        .join(SIDECAR)
 }
 
 /// Persistent edge data dir, OUTSIDE the NSIS-managed app-data dir
@@ -133,7 +139,7 @@ fn ensure_env(data_dir: &Path) {
     let contents = format!(
         "# Auto-generated local config (standalone — NOT admin-configured).\n\
          # The admin bundle's install.bat replaces this with the real per-station config.\n\
-         DB_DRIVER=sqlcipher\nMULTI_TENANT=false\nDB_FILE=azs-edge.db\nPORT=3001\n\
+         DB_DRIVER=sqlcipher\nMULTI_TENANT=false\nDB_FILE=azs-edge.db\nPORT={PORT}\n\
          CONFIG_ENC_KEY={}\nJWT_ACCESS_SECRET={}\nJWT_REFRESH_SECRET={}\nCOOKIE_SECURE=false\n",
         rand_hex(32),
         rand_hex(32),
@@ -145,22 +151,22 @@ fn ensure_env(data_dir: &Path) {
     }
 }
 
-/// Force-kill any leftover backend process so a fresh spawn gets a clean :3001 +
+/// Force-kill any leftover backend process so a fresh spawn gets a clean :3002 +
 /// COM port. The OS releases the dead process's handles, which is exactly what
-/// fixes the "service restarted but it's stuck" state. Safe: a monoblock runs one
-/// edge, and the name is specific (`azs-edge.exe`).
+/// fixes the "service restarted but it's stuck" state. Safe: the name is this
+/// app's own (SIDECAR) — the LPG app's `azs-edge.exe` is never touched.
 fn kill_orphans() {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         let _ = Command::new("taskkill")
-            .args(["/F", "/IM", "azs-edge.exe", "/T"])
+            .args(["/F", "/IM", SIDECAR, "/T"])
             .creation_flags(0x0800_0000)
             .status();
     }
     #[cfg(not(windows))]
     {
-        let _ = Command::new("pkill").args(["-f", "azs-edge"]).status();
+        let _ = Command::new("pkill").args(["-f", "benzin-edge"]).status();
     }
 }
 
@@ -267,7 +273,7 @@ mod launcher_lock {
     }
 }
 
-/// Kill whatever LISTENS on :3001 so the edge always gets a clean bind. On a
+/// Kill whatever LISTENS on :3002 so the edge always gets a clean bind. On a
 /// monoblock nothing else uses it (no-op); on a dev box it frees a stray
 /// `npm run dev` backend. Runs AFTER kill_orphans — our own sidecar is already
 /// gone, so we never kill ourselves.
@@ -280,9 +286,10 @@ fn free_listener() {
             .creation_flags(0x0800_0000)
             .output()
         {
+            let port = format!(":{PORT}");
             for line in String::from_utf8_lossy(&out.stdout).lines() {
                 let cols: Vec<&str> = line.split_whitespace().collect();
-                if cols.len() >= 5 && cols[3] == "LISTENING" && cols[1].ends_with(":3001") {
+                if cols.len() >= 5 && cols[3] == "LISTENING" && cols[1].ends_with(&port) {
                     let pid = cols[4];
                     if pid != "0" && pid.chars().all(|c| c.is_ascii_digit()) {
                         let _ = Command::new("taskkill")
@@ -376,9 +383,9 @@ fn build_command(exe: &Path, data_dir: &Path) -> Command {
     if !env_map.contains_key("MULTI_TENANT") {
         cmd.env("MULTI_TENANT", "false");
     }
-    if !env_map.contains_key("PORT") {
-        cmd.env("PORT", "3001");
-    }
+    // The port is this app's own, whatever the shipped file says: a settings file
+    // written for port 3001 would put it on the LPG app's port.
+    cmd.env("PORT", PORT.to_string());
     if !env_map.contains_key("DB_FILE") {
         cmd.env("DB_FILE", &db_file);
     }
@@ -415,7 +422,7 @@ fn build_command(exe: &Path, data_dir: &Path) -> Command {
 }
 
 /// Watchdog: keep exactly one healthy backend alive. Every spawn is preceded by
-/// `kill_orphans()` (clean :3001 + COM), the child is monitored, and on an
+/// `kill_orphans()` (clean :3002 + COM), the child is monitored, and on an
 /// unexpected exit it is respawned with backoff. Paused during OTA, stopped on quit.
 fn start_watchdog(exe: PathBuf, data_dir: PathBuf, flags: Arc<Flags>, app: AppHandle) {
     std::thread::spawn(move || {
@@ -433,8 +440,8 @@ fn start_watchdog(exe: PathBuf, data_dir: PathBuf, flags: Arc<Flags>, app: AppHa
             }
 
             kill_orphans();
-            free_listener(); // also free :3001 if something else (stale/dev) holds it
-            std::thread::sleep(Duration::from_millis(800)); // let the OS free COM/:3001
+            free_listener(); // also free :3002 if something else (stale/dev) holds it
+            std::thread::sleep(Duration::from_millis(800)); // let the OS free COM/:3002
 
             // Log positions BEFORE this spawn — a fast-crash must show only lines
             // this boot wrote, never a previous run's stale error.
@@ -537,7 +544,7 @@ async fn check_update(handle: &AppHandle, flags: &Arc<Flags>, prompt: bool) -> b
             }
             log::info!("OTA: operator approved — installing {}", update.version);
             flags.updating.store(true, Ordering::SeqCst);
-            kill_orphans(); // release :3001 + COM + the exe file before install
+            kill_orphans(); // release :3002 + COM + the exe file before install
             std::thread::sleep(Duration::from_millis(800));
             if let Err(e) = update.download_and_install(|_, _| {}, || {}).await {
                 log::error!("OTA install failed: {e}");
@@ -733,20 +740,20 @@ Kolonkalar nazoratsiz qoladi: dastur qayta ochilmaguncha sotuvlar yozilmaydi.",
                 }
             });
 
-            // --- Navigate the window to the backend once :3001 is up ----------
+            // --- Navigate the window to the backend once :3002 is up ----------
             // Done from RUST as a top-level navigation, NOT the splash's fetch: the
             // webview's secure origin (https://tauri.localhost) blocks a fetch to
-            // insecure http://127.0.0.1:3001 as MIXED CONTENT, so the splash could
+            // insecure http://127.0.0.1:3002 as MIXED CONTENT, so the splash could
             // poll forever without redirecting. A TCP probe + eval() sidesteps it.
             let nav = app.handle().clone();
             std::thread::spawn(move || {
-                let addr: std::net::SocketAddr = "127.0.0.1:3001".parse().unwrap();
+                let addr = std::net::SocketAddr::from(([127, 0, 0, 1], PORT));
                 // Wait for a real HTTP response (not just the port) so navigation
                 // never lands on a "connection refused" — the splash stays visible.
                 for _ in 0..600 {
                     if http_ready(&addr) {
                         if let Some(w) = nav.get_webview_window("main") {
-                            let _ = w.eval("window.location.replace('http://127.0.0.1:3001/')");
+                            let _ = w.eval(&format!("window.location.replace('http://127.0.0.1:{PORT}/')"));
                         }
                         break;
                     }

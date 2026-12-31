@@ -22,6 +22,17 @@ export interface PumpDriverFactoryDeps {
   dartLinkFactory?: DartLinkFactory;
 }
 
+/** USB identities of the LPG edition's devices — its STM32 boards and the MA112
+ *  adapter (azs-erp's own factory lists them). On a monoblock that runs both apps
+ *  those ports are the LPG app's: this build neither offers nor opens them. */
+const LPG_DEVICE_USB_IDS = [
+  { vendorId: '0483', productId: '5740' },
+  { vendorId: '0e6a', productId: '0122' },
+];
+const sameHex = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+export const isLpgDevicePort = (p: { vendorId?: string; productId?: string }): boolean =>
+  LPG_DEVICE_USB_IDS.some((id) => sameHex(p.vendorId, id.vendorId) && sameHex(p.productId, id.productId));
+
 export async function createPumpDriver(session: PumpSession, deps: PumpDriverFactoryDeps = {}): Promise<IPumpDriver> {
   if (session.simulated) return new SimulatedPumpDriver(session);
   // Benzin ERP: a row configured for Wayne DART (Real-Tech / Bluesky) talks the

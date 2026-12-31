@@ -31,11 +31,11 @@ Write-Host "[2/4] single .exe sidecar (pkg, from repo root)" -ForegroundColor Cy
 Push-Location $root; npm run build:exe; $rc = $LASTEXITCODE; Pop-Location
 if ($rc -ne 0) { throw "npm run build:exe failed (exit $rc)" }
 # The exe must BOOT before it is bundled (a torn pkg payload was published as 1.0.57 on 2026-11-21).
-& (Join-Path $here 'verify-edge-exe.ps1') -Exe "$root\backend\dist-exe\azs-edge.exe"
+& (Join-Path $here 'verify-edge-exe.ps1') -Exe "$root\backend\dist-exe\benzin-edge.exe"
 
 Write-Host "[3/4] copy sidecar into Tauri resources" -ForegroundColor Cyan
 New-Item -ItemType Directory -Force -Path "$here\src-tauri\resources" | Out-Null
-Copy-Item "$root\backend\dist-exe\azs-edge.exe" "$here\src-tauri\resources\azs-edge.exe" -Force
+Copy-Item "$root\backend\dist-exe\benzin-edge.exe" "$here\src-tauri\resources\benzin-edge.exe" -Force
 
 if ($Icon) {
     Write-Host "[icon] regenerate from frontend\public\azs-mark.svg" -ForegroundColor Cyan

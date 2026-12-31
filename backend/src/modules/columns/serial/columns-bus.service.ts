@@ -6,6 +6,7 @@ import { TenantDb } from '../../../common/tenant/tenant-db';
 import { runWithTenant } from '../../../common/tenant/tenant-context';
 import { createPumpDriver, type ButtonMode, type IPumpDriver, type OperatorDose, type SetPriceResult } from '../pump';
 import { CODE_NAMES, StatusCode } from '../pump/status-codes';
+import { isLpgDevicePort } from '../pump/pump-driver.factory';
 import { RealtimeGateway } from '../../realtime/realtime.gateway';
 import { SettingsService } from '../../settings/settings.service';
 import { DEFAULT_PAYMENT_METHODS, type DefaultPaymentMethod } from '../../settings/settings.entity';
@@ -2188,7 +2189,7 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
     // the column-setup UI works unchanged.
     if (this.isSimulatedDb(tenantDb)) return this.simulatedPorts();
     const { SerialPort } = await import('serialport');
-    return (await SerialPort.list()).map((p) => ({
+    return (await SerialPort.list()).filter((p) => !isLpgDevicePort(p)).map((p) => ({
       path: String(p.path),
       desc: (p as any).friendlyName || p.manufacturer || p.pnpId || undefined,
     }));

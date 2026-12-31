@@ -6,11 +6,6 @@ REM  Benzin ERP Edge — GUI ilova (Tauri) o'rnatuvchi.
 REM  currentUser install → UAC yo'q. Sozlama %APPDATA% ga.
 REM ============================================================
 
-REM --- 0) Propan dasturi (AZS ERP) bor kompyuterga O'RNATILMAYDI ---
-REM  Ikkala dastur bitta portda ishlaydi va bir-birining backendini yopadi: ishlab
-REM  turgan propan stansiyasi to'xtab qoladi. Benzin uchun alohida kompyuter kerak.
-if exist "%LOCALAPPDATA%\AZS ERP\AZS ERP.exe" goto :propan_bor
-
 REM --- 1) Sozlamani joylash (ilova ishga tushishidan OLDIN) ---
 REM  %PROGRAMDATA% - NSIS o'chirmaydigan doimiy joy (reinstall/OTA config+DB'ni saqlaydi).
 set "CFGDIR=%PROGRAMDATA%\Benzin ERP"
@@ -41,10 +36,11 @@ if exist "%~dp0.env" (
 REM --- 1b) Ishlab turgan ilovani yopish (YANGILASH uchun SHART) ---
 REM  Windows'da ishlab turgan .exe qulflanadi -> silent o'rnatuvchi eski
 REM  fayllarni almashtira olmaydi va eski versiya qoladi. Shu bois oldin
-REM  bosh ilova + backend sidecar'ni majburan yopamiz.
+REM  bosh ilova + backend sidecar'ni majburan yopamiz. Nomi bo'yicha EMAS, papkasi
+REM  bo'yicha: shu kompyuterda propan dasturi (AZS ERP) ham ishlashi mumkin,
+REM  unga tegilmaydi.
 echo [..] Eski ilova yopilmoqda (yangilash uchun)...
-taskkill /F /IM "Benzin ERP.exe" /T >nul 2>&1
-taskkill /F /IM "azs-edge.exe" /T >nul 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like ($env:LOCALAPPDATA + '\Benzin ERP\*') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
 REM  Fayl qulflari bo'shashi uchun qisqa pauza.
 ping -n 3 127.0.0.1 >nul 2>&1
 
@@ -60,7 +56,7 @@ start /wait "" "%SETUP%" /S
 echo [ok] O'rnatildi.
 
 REM --- 3) Ilovani ishga tushirish (autostart shu yerda yoqiladi) ---
-set "APPEXE=%LOCALAPPDATA%\Benzin ERP\Benzin ERP.exe"
+set "APPEXE=%LOCALAPPDATA%\Benzin ERP\benzin-erp.exe"
 if exist "%APPEXE%" (
     start "" "%APPEXE%"
 ) else (
@@ -74,12 +70,3 @@ echo  Login + parol: OQING.txt
 echo  (Ochilmasa - ikonkani qo'lda bosing.)
 echo ============================================================
 pause
-exit /b 0
-
-:propan_bor
-echo.
-echo [XATO] Bu kompyuterda AZS ERP (propan) dasturi o'rnatilgan.
-echo   Benzin ERP alohida kompyuterga o'rnatiladi. Hech narsa o'zgartirilmadi.
-echo.
-pause
-exit /b 1

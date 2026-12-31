@@ -1,6 +1,6 @@
-# verify-edge-exe.ps1 - prove a freshly built azs-edge.exe is a WORKING binary before it is
+# verify-edge-exe.ps1 - prove a freshly built benzin-edge.exe is a WORKING binary before it is
 # bundled or published. Called by release-edge.ps1 / build.ps1 right after `npm run build:exe`;
-# also usable by hand:  .\verify-edge-exe.ps1 -Exe ..\backend\dist-exe\azs-edge.exe
+# also usable by hand:  .\verify-edge-exe.ps1 -Exe ..\backend\dist-exe\benzin-edge.exe
 #
 # What it proves (2026-11-21 incident: two concurrent builds tore the published 1.0.57 exe -
 # the pkg prelude was garbled and every station that updated showed "Dastur ishga tushmadi"):
