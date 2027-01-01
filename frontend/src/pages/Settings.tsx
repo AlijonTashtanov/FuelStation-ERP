@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import {
-  AlertDialog,
   Box,
   Button,
   Card,
@@ -16,11 +15,8 @@ import {
   TextField,
 } from '@radix-ui/themes';
 import { api } from '@/api/client';
-import { toast } from '@/store/toast';
 import { useApiMutation } from '@/hooks/useApiMutation';
 import NumberField from '@/components/NumberField';
-import FuelPriceFields, { type PricedFuelType } from '@/components/FuelPriceFields';
-import { litersToTons, PETROL_LITERS_PER_KG, round3, tonsToLiters } from '@/utils/format';
 import { SystemSettingsCard } from '@/components/SystemSettingsCard';
 import { useUIStore, CHROME_COLORS, ChromeColor } from '@/store/ui';
 
@@ -35,10 +31,6 @@ const DEFAULT_FAST_AMOUNTS = [50000, 100000, 150000, 200000, 300000];
 
 interface Settings {
   companyName: string;
-  pricePerLiter: number;
-  tankLiters: number;
-  tankCapacityLiters: number;
-  lpgLitersPerKg: number;
   minFillLiters: number;
   maxFillLiters: number;
   defaultLanguage: 'uz' | 'ru';
@@ -67,7 +59,6 @@ export default function Settings() {
   const [form, setForm] = useState<Partial<Settings>>({});
   const chromeColor = useUIStore((s) => s.chromeColor);
   const setChromeColor = useUIStore((s) => s.setChromeColor);
-  const [priceConfirmOpen, setPriceConfirmOpen] = useState(false);
 
   const { data, isLoading } = useQuery<Settings>({
     queryKey: ['settings'],
@@ -75,18 +66,9 @@ export default function Settings() {
   });
 
   useEffect(() => {
-    // Price/L is whole so'm — the API returns it as a decimal string ("7200.00");
-    // round it so the field shows "7,200" without a meaningless ".00".
     if (data)
       setForm({
         ...data,
-        pricePerLiter: Math.round(Number(data.pricePerLiter ?? 0)),
-        // DECIMAL(6,4) arrives as "1.3300" — normalise so the field shows 1.33.
-        lpgLitersPerKg: Number(data.lpgLitersPerKg) || PETROL_LITERS_PER_KG,
-        // tankCapacityLiters stays CANONICAL (3-decimal) in form state —
-        // whole-litre display happens at the input layer, and saveTank only
-        // sends it when actually edited. (The live level `tankLiters` is not
-        // editable here at all — see the tank card.)
         // Prefill the defaults the fill dialog already shows when a branch
         // hasn't customised its quick-fill presets yet.
         fastLiters: data.fastLiters ?? DEFAULT_FAST_LITERS,
@@ -100,12 +82,7 @@ export default function Settings() {
   const saveGeneralMut = useApiMutation<Partial<Settings>, Settings>({
     mutationFn: patchSettings,
     successTitle: t('common.saved'),
-    invalidate: [['settings'], ['settings', 'layout']],
-  });
-  const saveTankMut = useApiMutation<Partial<Settings>, Settings>({
-    mutationFn: patchSettings,
-    successTitle: t('common.saved'),
-    invalidate: [['settings'], ['tank']],
+    invalidate: [['settings'], ['settings', 'layout'], ['tank']],
   });
   const saveFastMut = useApiMutation<Partial<Settings>, Settings>({
     mutationFn: patchSettings,
@@ -113,33 +90,6 @@ export default function Settings() {
     invalidate: [['settings'], ['settings', 'layout']],
   });
 
-  // Price has its own endpoint: persists to the DB AND pushes to the dispenser
-  // firmware over serial. The response carries the per-column hardware result so
-  // the toast can say whether the pump actually accepted the new price.
-  const savePriceMut = useApiMutation<
-    { pricePerLiter: number },
-    { settings: Settings; hardware: Array<{ ok: boolean; comPort: string }> }
-  >({
-    mutationFn: (p) => api.post('/settings/price', p).then((r) => r.data),
-    successTitle: t('common.saved'),
-    successDescription: (r) => {
-      const hw = r?.hardware ?? [];
-      if (hw.length === 0) return t('common.priceHwNone');
-      const ok = hw.filter((h) => h.ok).length;
-      return ok > 0
-        ? t('common.priceHwOk', { ok, total: hw.length })
-        : t('common.priceHwFail');
-    },
-    invalidate: [['settings'], ['tank']],
-  });
-  const savePrice = () => savePriceMut.mutate({ pricePerLiter: Number(form.pricePerLiter) || 0 });
-
-  // Block a price change while any column has an UNFINISHED fill — actively
-  // filling, OR a fill still sitting on the tablo (status idle but live litres
-  // > 0, i.e. stopped/paused and not yet Sbros'd). Changing the price then would
-  // re-value the fuel already dispensed on that tablo. Mirrors the backend guard
-  // (anyUnfinishedFill) so the operator gets an immediate, clear alert instead
-  // of a confirm-then-error round-trip.
   const { data: columns } = useQuery<
     Array<{ number: number; status: string; liveLiters: number | string; fuelTypeId?: string | null; sumDoseSupported?: boolean; shiftCounterSupported?: boolean }>
   >({
@@ -150,28 +100,6 @@ export default function Settings() {
   // pult bridge reports them in HELLO): a К ПК-only station never sees them.
   const anySumDose = (columns ?? []).some((c) => c.sumDoseSupported === true);
   const anyShiftCounter = (columns ?? []).some((c) => c.shiftCounterSupported === true);
-  const unfinishedFillColumns = (columns ?? [])
-    .filter((c) => c.status === 'filling' || Number(c.liveLiters) > 0)
-    .map((c) => c.number);
-
-  // Benzin ERP: a station with products is priced per product; the single
-  // settings price is only the fallback of a station without any.
-  const { data: fuelTypes } = useQuery<PricedFuelType[]>({
-    queryKey: ['fuel', 'types'],
-    queryFn: () => api.get('/fuel/types').then((r) => r.data),
-  });
-  const pricedTypes = (fuelTypes ?? []).filter((f) => f.active);
-
-  const requestPriceChange = () => {
-    if (unfinishedFillColumns.length > 0) {
-      toast.error(
-        t('common.error'),
-        t('errors.price_locked_filling', { ids: unfinishedFillColumns.join(', ') }),
-      );
-      return;
-    }
-    setPriceConfirmOpen(true);
-  };
 
   const saveGeneral = () =>
     saveGeneralMut.mutate({
@@ -186,41 +114,13 @@ export default function Settings() {
       sumRoundUp: form.sumRoundUp === true,
       defaultPaymentMethod: form.defaultPaymentMethod || 'card',
       shiftCounterResetOnClose: form.shiftCounterResetOnClose === true,
+      minFillLiters: Number(form.minFillLiters) || 0,
+      maxFillLiters: Number(form.maxFillLiters) || 0,
       // 0 = off; whole minutes 1..60 (the DTO rejects anything else).
       autoSbrosMinutes: Math.min(60, Math.max(0, Math.floor(Number(form.autoSbrosMinutes) || 0))),
       autoSbrosFull: form.autoSbrosFull !== false,
       autoSbrosDose: form.autoSbrosDose !== false,
     });
-
-  // Litres ↔ tonnes conversion coefficient (invoice-style "1 kg = 1.33 L") for
-  // the tank card. The tonne inputs are DERIVED views over the canonical litre
-  // values — the backend only ever stores litres, so nothing downstream
-  // (sales, statistics, sync) changes.
-  const coef = Number(form.lpgLitersPerKg) || PETROL_LITERS_PER_KG;
-
-  const saveTank = () => {
-    // Coefficient must be a real litres-per-kg value (1–3, mirrors the DTO):
-    // reject the density inversion (0.54) and an emptied field HERE with a
-    // translated message, instead of silently saving the default or letting the DTO
-    // 400 the whole card with a raw English error.
-    const coefTyped = Number(form.lpgLitersPerKg);
-    if (!(coefTyped >= 1 && coefTyped <= 3)) {
-      toast.error(t('common.error'), t('common.litersPerKgInvalid'));
-      return;
-    }
-    const patch: Partial<Settings> = {
-      lpgLitersPerKg: coefTyped,
-      minFillLiters: Number(form.minFillLiters) || 0,
-      maxFillLiters: Number(form.maxFillLiters) || 0,
-    };
-    // Send the capacity ONLY when actually edited (the form holds a page-load
-    // snapshot). The live level is never sent from here: it is a ledger balance
-    // written only through tank events (the backend DTO rejects it).
-    if (Number(form.tankCapacityLiters) !== Number(data?.tankCapacityLiters ?? 0)) {
-      patch.tankCapacityLiters = Math.round(Number(form.tankCapacityLiters) || 0);
-    }
-    saveTankMut.mutate(patch);
-  };
 
   const saveFast = () =>
     saveFastMut.mutate({
@@ -369,38 +269,26 @@ export default function Settings() {
               </Flex>
               <Text size="1" color="gray">{t('common.autoSbrosHint')}</Text>
             </Box>
-            <Flex mt="auto" justify="end">
-              <Button onClick={saveGeneral} disabled={saveGeneralMut.isPending}>
-                {saveGeneralMut.isPending ? '…' : t('common.save')}
-              </Button>
-            </Flex>
-          </Flex>
-        </Card>
-
-        <Card style={{ display: 'flex', flexDirection: 'column' }}>
-          <Heading size="3" mb="3">
-            {t('common.priceTitle')}
-          </Heading>
-          <Flex className="azs-settings-fields" direction="column" gap="2" style={{ flexGrow: 1 }}>
-            {pricedTypes.length > 0 ? (
-              <FuelPriceFields types={pricedTypes} columns={columns ?? []} />
-            ) : fuelTypes ? (
+            <Grid columns="2" gap="3" pt="2">
               <Box>
-                <Text size="2">{t('common.pricePerLiter')}</Text>
+                <Text size="2">{t('common.minFillLiters')}</Text>
                 <NumberField
-                  value={form.pricePerLiter}
-                  onChange={(pricePerLiter) => setForm({ ...form, pricePerLiter })}
+                  value={form.minFillLiters}
+                  onChange={(minFillLiters) => setForm({ ...form, minFillLiters })}
                 />
-                <Text size="1" color="gray">
-                  {t('common.priceLockedDuringFill')}
-                </Text>
-                <Text size="1" color="gray">
-                  {t('common.priceSyncHint')}
-                </Text>
+                <Text size="1" color="gray">{t('common.minFillHint')}</Text>
               </Box>
-            ) : null}
+              <Box>
+                <Text size="2">{t('common.maxFillLiters')}</Text>
+                <NumberField
+                  value={form.maxFillLiters}
+                  onChange={(maxFillLiters) => setForm({ ...form, maxFillLiters })}
+                />
+                <Text size="1" color="gray">{t('common.maxFillHint')}</Text>
+              </Box>
+            </Grid>
             {/* Panel colour — this screen's own look (applies at once, no Save). */}
-            <Box mt="3" pt="3" style={{ borderTop: '1px solid var(--gray-4)' }}>
+            <Box pt="2">
               <Text size="2">{t('common.chromeColor')}</Text>
               <Flex gap="2" wrap="wrap" align="center">
                 {CHROME_COLORS.map((c) => (
@@ -418,76 +306,9 @@ export default function Settings() {
               </Flex>
               <Text size="1" color="gray">{t('common.chromeColorHint')}</Text>
             </Box>
-            {fuelTypes && pricedTypes.length === 0 && (
-              <Flex mt="auto" justify="end">
-                <Button onClick={requestPriceChange} disabled={savePriceMut.isPending}>
-                  {savePriceMut.isPending ? '…' : t('common.save')}
-                </Button>
-              </Flex>
-            )}
-          </Flex>
-
-        </Card>
-
-        <Card style={{ display: 'flex', flexDirection: 'column' }}>
-          <Heading size="3" mb="3">
-            {t('common.tankInfo')}
-          </Heading>
-          <Flex className="azs-settings-fields" direction="column" gap="2" style={{ flexGrow: 1 }}>
-            <Box>
-              <Text size="2">{t('common.litersPerKg')}</Text>
-              <NumberField
-                value={form.lpgLitersPerKg}
-                onChange={(lpgLitersPerKg) => setForm({ ...form, lpgLitersPerKg })}
-              />
-              <Text size="1" color="gray">{t('common.litersPerKgHint')}</Text>
-            </Box>
-            {/* The live level is NOT editable here: it is a ledger balance with a
-                single writer (tank events), so a direct overwrite would leave no
-                trail and race with live sales. Point the operator at the
-                stock-take flow on the Tank page. Capacity below is real config. */}
-            <Text size="1" color="gray">{t('common.tankLevelMovedHint')}</Text>
-            {/* Capacity litre + tonne inputs are synced two-way through the
-                coefficient: editing either recomputes the other; only litres are saved. */}
-            <Grid columns="2" gap="2">
-              <Box>
-                <Text size="2">{t('common.tankCapacity')}</Text>
-                <NumberField
-                  value={Math.round(Number(form.tankCapacityLiters ?? 0))}
-                  onChange={(tankCapacityLiters) =>
-                    setForm({ ...form, tankCapacityLiters: Math.round(tankCapacityLiters) })
-                  }
-                />
-              </Box>
-              <Box>
-                <Text size="2">{t('common.tons')} (t)</Text>
-                <NumberField
-                  value={round3(litersToTons(form.tankCapacityLiters, coef))}
-                  onChange={(tons) =>
-                    setForm({ ...form, tankCapacityLiters: Math.round(tonsToLiters(tons, coef)) })
-                  }
-                />
-              </Box>
-            </Grid>
-            <Box>
-              <Text size="2">{t('common.minFillLiters')}</Text>
-              <NumberField
-                value={form.minFillLiters}
-                onChange={(minFillLiters) => setForm({ ...form, minFillLiters })}
-              />
-              <Text size="1" color="gray">{t('common.minFillHint')}</Text>
-            </Box>
-            <Box>
-              <Text size="2">{t('common.maxFillLiters')}</Text>
-              <NumberField
-                value={form.maxFillLiters}
-                onChange={(maxFillLiters) => setForm({ ...form, maxFillLiters })}
-              />
-              <Text size="1" color="gray">{t('common.maxFillHint')}</Text>
-            </Box>
             <Flex mt="auto" justify="end">
-              <Button onClick={saveTank} disabled={saveTankMut.isPending}>
-                {saveTankMut.isPending ? '…' : t('common.save')}
+              <Button onClick={saveGeneral} disabled={saveGeneralMut.isPending}>
+                {saveGeneralMut.isPending ? '…' : t('common.save')}
               </Button>
             </Flex>
           </Flex>
@@ -571,37 +392,6 @@ export default function Settings() {
 
         <SystemSettingsCard />
       </Grid>
-
-      <AlertDialog.Root
-        open={priceConfirmOpen}
-        onOpenChange={(o) => {
-          if (!o) setPriceConfirmOpen(false);
-        }}
-      >
-        <AlertDialog.Content maxWidth="480px">
-          <AlertDialog.Title>{t('common.priceConfirmTitle')}</AlertDialog.Title>
-          <AlertDialog.Description size="2">
-            {t('common.priceConfirmDesc', {
-              price: Math.round(Number(form.pricePerLiter ?? 0)),
-            })}
-          </AlertDialog.Description>
-          <Flex gap="2" mt="4" justify="end">
-            <AlertDialog.Cancel>
-              <Button variant="soft" color="gray">{t('common.cancel')}</Button>
-            </AlertDialog.Cancel>
-            <AlertDialog.Action>
-              <Button
-                onClick={() => {
-                  setPriceConfirmOpen(false);
-                  savePrice();
-                }}
-              >
-                {t('common.save')}
-              </Button>
-            </AlertDialog.Action>
-          </Flex>
-        </AlertDialog.Content>
-      </AlertDialog.Root>
     </Box>
   );
 }
