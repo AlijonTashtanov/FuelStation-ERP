@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, forwardRef, Get, Inject, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, NotFoundException, Body, Controller, Delete, forwardRef, Get, Inject, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { FuelService } from '../fuel/fuel.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
@@ -66,6 +66,8 @@ export class ColumnsController {
         pultDose: doses[c.id]?.operatorDose ?? null,
         // DART, terminalFill off: the nozzle is lifted and no ERP order stands.
         needsOrder: doses[c.id]?.needsOrder ?? false,
+        // The last fill the station booked by itself — stays on the card until cleared.
+        lastFill: doses[c.id]?.lastFill ?? null,
         sumDoseSupported: doses[c.id]?.sumDoseSupported ?? false,
         // v1.5: the pult's 901 (shift litres) — only a device with the capability (hybrid pult bridge);
         // the last value read, null = not read since the last fill / connect (Columns page «Ko'rish»).
@@ -360,6 +362,15 @@ export class ColumnsController {
       vehiclePlate: dto.vehiclePlate ?? undefined,
       payments: dto.payments ?? undefined,
     });
+  }
+
+  /** The card's «Sbros» on a fill that is already booked: takes the figures off the card. */
+  @Post(':id/clear-last-fill')
+  @RequirePermissions('sales.write')
+  async clearLastFill(@Param('id') columnId: string) {
+    if (!(await this.svc.get(columnId))) throw new NotFoundException();
+    this.bus.setLastFill(columnId, null);
+    return { ok: true };
   }
 
   @Get(':id/active-fill')

@@ -37,6 +37,8 @@ interface FuelColumn {
   status: 'idle' | 'filling' | 'paused' | 'error';
   liveLiters: number;
   liveAmount: number;
+  /** A fill already booked by itself (terminal fill, hang-up), shown until cleared. */
+  lastFill?: { liters: number; amount: number; at: string } | null;
   comPort: string;
   /** Benzin ERP: the product this nozzle sells and the price it sells at (from
    *  GET /columns). All null on a nozzle with no fuel type — it then prices from
@@ -129,6 +131,12 @@ const ColumnCard = memo(function ColumnCard({
   // Sbros), nothing at clean idle.
   const filling = c.status === 'filling';
   const onTablo = !filling && (Number(c.liveLiters) > 0 || Number(c.liveAmount) > 0);
+  const booked = !filling && !onTablo ? (c.lastFill ?? null) : null;
+  const canSbros = useAuthStore((s) => s.hasPerm('sales.write'));
+  const clearMut = useApiMutation<void, unknown>({
+    mutationFn: () => api.post(`/columns/${c.id}/clear-last-fill`).then((r) => r.data),
+    invalidate: [['columns']],
+  });
   // Left-to-right fill-progress tint while dispensing. Deliberately zero-cost
   // for the GPU-less kiosk: ONE absolutely-positioned div whose scaleX simply
   // steps on each tick re-render (~3/s during a fill) — no CSS animation, no
@@ -186,10 +194,10 @@ const ColumnCard = memo(function ColumnCard({
     barTransition = `transform ${LOOKAHEAD_MS}ms linear`;
   }
   const valueStyle: CSSProperties =
-    filling || onTablo
+    filling || onTablo || booked
       ? {
           marginTop: 5,
-          background: filling ? 'var(--green-5)' : doseDone ? 'var(--green-4)' : 'var(--amber-5)',
+          background: filling ? 'var(--green-5)' : doseDone || booked ? 'var(--green-4)' : 'var(--amber-5)',
           borderRadius: 6,
           padding: '2px 10px',
           display: 'inline-block',
@@ -355,10 +363,12 @@ const ColumnCard = memo(function ColumnCard({
           With no ERP order, the same slot shows the dose the operator set on the pult
           keypad / the TRK (pump protocol v1.3, blue) — typed and not started, or the
           dose of their own fill. It is information, not an order. */}
+      <Flex justify="between" align="end" gap="2">
       {(() => {
         const showOrder = c.orderFull || c.orderLiters != null;
         const pult = !showOrder && c.pultDose ? c.pultDose : null;
         const needsOrder = !showOrder && c.connected && c.needsOrder;
+        const saved = !showOrder && !needsOrder && !pult ? booked : null;
         return (
           <Badge
             color={needsOrder ? 'red' : pult ? 'blue' : 'green'}
@@ -366,7 +376,7 @@ const ColumnCard = memo(function ColumnCard({
             size="3"
             mt="4"
             radius="full"
-            style={{ fontSize: 15, visibility: showOrder || needsOrder || pult ? 'visible' : 'hidden' }}
+            style={{ fontSize: 15, visibility: showOrder || needsOrder || pult || saved ? 'visible' : 'hidden' }}
           >
             {showOrder
               ? c.orderFull
@@ -383,17 +393,31 @@ const ColumnCard = memo(function ColumnCard({
                       ? `${Number(pult.value).toLocaleString()} ${currency}`
                       : `${Number(pult.value).toFixed(2)} L`
                   }`
+                : saved
+                  ? `✓ ${t('dashboard.lastFillSaved')} · ${new Date(saved.at).toTimeString().slice(0, 5)}`
                 : ' '}
           </Badge>
         );
       })()}
+      {booked && canSbros && (
+        <Button
+          size="2"
+          variant="soft"
+          color="amber"
+          disabled={clearMut.isPending}
+          onClick={(e) => { e.stopPropagation(); clearMut.mutate(); }}
+        >
+          {t('dashboard.lastFillClear')}
+        </Button>
+      )}
+      </Flex>
       <Flex gap="5" mt="4">
         <div>
           <Text size="3" color="gray">
             {t('common.liters')}
           </Text>
           <Heading size="6" style={valueStyle}>
-            <LiveNumber value={Number(c.liveLiters)} format={fmtLiveLiters} />
+            <LiveNumber value={booked ? Number(booked.liters) : Number(c.liveLiters)} format={fmtLiveLiters} />
           </Heading>
         </div>
         <div>
@@ -401,7 +425,7 @@ const ColumnCard = memo(function ColumnCard({
             {t('common.amount')}
           </Text>
           <Heading size="6" style={valueStyle}>
-            <LiveNumber value={Number(c.liveAmount)} format={fmtLiveAmount} />
+            <LiveNumber value={booked ? Number(booked.amount) : Number(c.liveAmount)} format={fmtLiveAmount} />
           </Heading>
         </div>
         <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
@@ -897,6 +921,10 @@ export default function Dashboard() {
       if (!p?.columnId) return;
       patchColumn(p.columnId, { needsOrder: !!p.on });
     };
+    const onLastFill = (p: any) => {
+      if (!p?.columnId) return;
+      patchColumn(p.columnId, { lastFill: p.fill ?? null });
+    };
     // A pump's own price drifted from the settings price — re-push the price
     // (setPriceAll) so the live total + the sale value match the pump.
     const onPriceMismatch = (p: any) => {
@@ -926,6 +954,7 @@ export default function Dashboard() {
     s.on('column:any:disconnected', onDisconnected);
     s.on('column:any:operator-dose', onOperatorDose);
     s.on('column:any:needs-order', onNeedsOrder);
+    s.on('column:any:last-fill', onLastFill);
     s.on('column:any:price-mismatch', onPriceMismatch);
     s.on('tank:update', onTank);
     s.on('shift:opened', onShift);
@@ -939,6 +968,7 @@ export default function Dashboard() {
       s.off('column:any:disconnected', onDisconnected);
       s.off('column:any:operator-dose', onOperatorDose);
       s.off('column:any:needs-order', onNeedsOrder);
+      s.off('column:any:last-fill', onLastFill);
       s.off('column:any:price-mismatch', onPriceMismatch);
       s.off('tank:update', onTank);
       s.off('shift:opened', onShift);

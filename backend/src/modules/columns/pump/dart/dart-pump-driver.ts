@@ -179,6 +179,10 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
    *  the pump is counting (the Real-Tech controller never says "filling" — it
    *  stays "released" and streams its fill figures). */
   private countedSinceRelease = false;
+  /** A booked fill still stands on the pump's own display. The Real-Tech controller
+   *  keeps its litres through our RESET and does not report the keypad's «Clear», so
+   *  they are asked for: 'asked' = not seen standing yet, 'seen' = a 0 now is a «Clear». */
+  private displayed: 'asked' | 'seen' | null = null;
   /** This fill's release / flow was seen by this driver (not found standing). */
   private fillSeenLive = false;
 
@@ -339,6 +343,14 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
           this.fillInfoAt = Date.now();
           if (this.fillDue > 0 && this.fillInfoAt - this.fillAskedAt < 3000) this.fillDue--;
           else this.streamAt = [...this.streamAt.slice(-9), this.fillInfoAt];
+          if (this.displayed && this.status === PumpStatus.RESET) {
+            if (this.liters > 0) this.displayed = 'seen';
+            else if (this.displayed === 'seen') {
+              this.displayed = null;
+              this.log.log(`${this.label}: the last fill was cleared on the pump`);
+              this.emit('displayCleared', {});
+            }
+          }
           if (this.status === PumpStatus.AUTHORIZED) {
             if (this.litersAtRelease == null) this.litersAtRelease = this.liters;
             else if (this.liters !== this.litersAtRelease) this.countedSinceRelease = true;
@@ -404,6 +416,7 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
     // A fresh release starts a fresh fill: the previous fill's litres are history.
     if (next === PumpStatus.AUTHORIZED && prev !== PumpStatus.FILLING) this.liters = 0;
     if (next === PumpStatus.AUTHORIZED) {
+      this.displayed = null;
       this.litersAtRelease = null;
       this.countedSinceRelease = false;
     }
@@ -475,6 +488,11 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
       // the position is in its status answer only (hardware, 2026-12-28).
       if (this.replyStuck && now - this.statusAskedAt > 1000) {
         await this.statusAnswer(800);
+        if (this.status !== PumpStatus.RESET) return;
+      }
+      if (this.displayed && now - this.lastFillPollAt > 3000) {
+        this.lastFillPollAt = now;
+        await this.askFill();
         if (this.status !== PumpStatus.RESET) return;
       }
       if (this.order?.seenActive && !this.order.pult) {
@@ -797,6 +815,7 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
     this.liters = 0;
     this.log.log(`${this.label}: RESET ok` + (done ? ` — fill complete ${done.liters} L (${reason})` : ''));
     this.emitTickIfChanged(); // tick lands before completed (bus ordering)
+    if (done && this.replyStuck) this.displayed = 'asked';
     if (done) this.emit('completed', done);
     return { ok: true, code: StatusCode.SbrosDozyNet, hadFill: !!done };
   }

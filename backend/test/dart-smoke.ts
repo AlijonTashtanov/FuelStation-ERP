@@ -344,6 +344,8 @@ async function main(): Promise<void> {
   );
   const rtDone: PumpCompleted[] = [];
   rt.on('completed', (c: PumpCompleted) => rtDone.push(c));
+  let rtCleared = 0;
+  rt.on('displayCleared', () => rtCleared++);
   await rt.open();
   rt.seedPricePerLiter(13000);
   rt.setLedgerPricePerLiter(13000);
@@ -410,6 +412,14 @@ async function main(): Promise<void> {
     (await waitFor(() => rtDone.length === 2)) && rtDone[1].reason === 'pult_initiated' && rtDone[1].liters > 0 && (await waitFor(() => rt.cleanIdle)),
     JSON.stringify(rtDone),
   );
+  // The booked fill still stands on the pump: «Clear» there is told to the card, once.
+  await sleep(4500);
+  check('the booked fill stands on the pump: not reported as cleared', rtCleared === 0 && rtPump.volumeCl > 0, `${rtCleared} ${rtPump.volumeCl}`);
+  rtPump.volumeCl = 0;
+  check('…cleared on the pump → told', await waitFor(() => rtCleared === 1, 6000));
+  await sleep(3500);
+  check('…once, and nothing is booked', rtCleared === 1 && rtDone.length === 2 && rt.cleanIdle);
+  rtPump.volumeCl = 50; // the restart below needs a fill standing on the pump
   check('no good block was rejected (NAK)', rtLine.written.every((w) => !(w.length === 3 && (w[1] & 0xf0) === Ctrl.NAK)));
   check('no block with an FAh inside was ever sent to it', rtLine.written.every((w) => w.length === 3 || !w.subarray(2, w.length - 2).includes(SF)));
   await rt.close();

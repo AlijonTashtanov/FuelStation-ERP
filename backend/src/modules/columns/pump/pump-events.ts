@@ -74,6 +74,9 @@ export interface PumpDriverEvents {
   /** A locked pump (terminalFill off): its nozzle was lifted with no ERP order /
    *  the nozzle is back or an order came. Only DART emits it. */
   needsOrder: { on: boolean };
+  /** The figures of the last, already booked fill were cleared on the pump itself
+   *  (keypad «Clear»). Only the Real-Tech DART driver emits it. */
+  displayCleared: Record<string, never>;
 }
 
 // ─── Command result DTOs (v1-compatible shapes) ──────────────────────────────

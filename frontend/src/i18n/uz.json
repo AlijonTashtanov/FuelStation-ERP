@@ -556,6 +556,8 @@
     "doseCompletedSbros": "Doza to'liq quyildi — «Saqlash va Sbros» bilan yakunlang. Davom ettirish mumkin emas.",
     "cancelOrder": "Buyurtmani bekor qilish",
     "needsOrder": "ERP buyurtmasi kerak",
+    "lastFillSaved": "Sotuvga yozildi",
+    "lastFillClear": "Sbros",
     "doseArmedStatus": "Doza bor",
     "doseArmedWarning": "Doza nasosga yuklangan ({{liters}} L), ammo hali quyilmadi. «Davom etish» bilan quying yoki «Bekor qilish» bilan tozalang. Diqqat: pultda PUSK bosilsa doza quyilib ketadi.",
     "stopFilling": "Quyishni to'xtatish",

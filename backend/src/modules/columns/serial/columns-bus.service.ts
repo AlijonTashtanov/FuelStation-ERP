@@ -30,11 +30,21 @@ export interface ColumnSetPriceResult extends SetPriceResult {
   comPort: string;
 }
 
+/** A fill the station booked by itself, kept on the dashboard card until somebody has
+ *  seen it. Display only: it is not on the tablo, the sale is already written. */
+interface LastFill {
+  liters: number;
+  amount: number;
+  at: string;
+}
+
 /** v1.3 / v1.5 per-column device features for GET /columns (listDoseFeatures). */
 type DoseFeatures = {
   operatorDose: OperatorDose | null;
   /** Locked for the terminal, nozzle lifted, no ERP order. */
   needsOrder: boolean;
+  /** The last fill, booked by itself and still to be seen on the card. */
+  lastFill: LastFill | null;
   sumDoseSupported: boolean;
   shiftCounterSupported: boolean;
   shiftCounter: { liters: number; at: string } | null;
@@ -115,6 +125,11 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
    *  observe the recorded sale (shift close reconcile) awaits these instead of
    *  napping a fixed second. */
   private completionsInFlight = new Map<string, Set<Promise<unknown>>>();
+  /** dkey → the last self-booked fill (see LastFill). Here, not on the driver entry: it
+   *  must survive a cable blip. */
+  private lastFills = new Map<string, LastFill>();
+  /** dkeys inside an operator's own «Sbros» — he has the figures in front of him. */
+  private operatorSbros = new Set<string>();
   /** > 0 while closeShiftAll() runs — AutoSbrosService stands back during a shift close. */
   private shiftCloseDepth = 0;
   /** v1.5 (hybrid pult bridge): the pult's 901 (shift litres) as last read, per dkey — the Columns
@@ -1249,8 +1264,14 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
         this.realtime.emitColumn(column.id, 'needs-order', { on });
       }),
     );
+    driver.on('displayCleared', () =>
+      runWithTenant(tenantDb, async () => {
+        if (!this.shuttingDown) this.setLastFill(column.id, null);
+      }),
+    );
     driver.on('tick', (t) =>
       runWithTenant(tenantDb, async () => {
+        if (t.state === 'filling') this.setLastFill(column.id, null); // the next customer
         // Always notify clients first (lossless realtime). Stamp doseArmed (a 0 L
         // armed-but-unflowed dose — a driver getter, not a TrkTick field) onto the
         // payload so the dashboard card / fill modal flip to "Doza bor"/Resume the
@@ -1319,6 +1340,7 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
       const active = this.drivers.get(key);
       const isPult = c.reason === 'pult_initiated';
       const hasLiters = Number(c.liters) > 0 || Number(c.amount) > 0;
+      const byOperator = this.operatorSbros.has(key);
 
       // SYNCHRONOUS staging snapshot — taken before any await (and before this
       // handler queues behind a previous completion, see `prev` below), i.e.
@@ -1672,6 +1694,12 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
             autoSbrosMinutes: staged?.autoSbrosMinutes ?? null,
           });
 
+          // Nobody pressed Sbros: the pump is already reset for the next customer, so
+          // the card keeps what this one took. Not over an order staged meanwhile.
+          if (hasLiters && !byOperator && stagingCurrent() && (driver as any).state !== 'filling') {
+            this.setLastFill(column.id, { liters: Number(c.liters), amount: Number(c.amount), at: new Date().toISOString() });
+          }
+
           // Clear per-fill metadata — but ONLY if it still belongs to THIS
           // fill's staging generation. A concurrent startFilling() may already
           // have staged the NEXT order while this handler was awaiting the
@@ -1951,6 +1979,7 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
     // New staging generation: a still-running completed-handler for the fill we
     // just finalised above compares its snapshotted seq against this and skips
     // its tail cleanup — so it can never wipe THIS order's staging (RC-A).
+    this.setLastFill(opts.columnId, null);
     active.fillSeq = (active.fillSeq ?? 0) + 1;
     active.shiftId = shift;
     active.operatorId = opts.operatorId;
@@ -2479,9 +2508,14 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
     // per-request and cleared in the `finally` below.
     let r: Awaited<ReturnType<typeof a.driver.sbros>>;
     a.autoSbrosMinutes = opts?.autoMinutes ?? null;
+    if (!opts) {
+      this.operatorSbros.add(key);
+      this.setLastFill(columnId, null);
+    }
     try {
       r = await a.driver.sbros();
     } finally {
+      if (!opts) this.operatorSbros.delete(key);
       // One save = one consumption. The 'completed' emit is synchronous inside
       // driver.sbros(), so the handler has already snapshotted the patch by now.
       a.sbrosPatch = null;
@@ -2548,6 +2582,16 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
     return a.driver.previewClear();
   }
 
+  /** Put the last fill on the column's card / take it off. Nothing goes to the pump —
+   *  the card's «Sbros» must not take back a release the next customer already has. */
+  setLastFill(columnId: string, fill: LastFill | null): void {
+    const key = this.dkey(columnId);
+    if (!fill && !this.lastFills.has(key)) return;
+    if (fill) this.lastFills.set(key, fill);
+    else this.lastFills.delete(key);
+    this.realtime.emitColumn(columnId, 'last-fill', { fill });
+  }
+
   /** column id → local-button mode (111 / 222 / 333) the pump last reported, for
    *  every live column of the acting tenant — the Columns page row badge. Read
    *  from the regular poll reply (no extra wire traffic); null = unknown.
@@ -2572,6 +2616,7 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
       out[a.columnId] = {
         operatorDose: a.driver.operatorDose,
         needsOrder: a.driver.needsOrder ?? false,
+        lastFill: this.lastFills.get(key) ?? null,
         sumDoseSupported: a.driver.sumDoseSupported,
         shiftCounterSupported: a.driver.shiftCounterSupported,
         shiftCounter: a.driver.shiftCounterSupported ? (this.shiftCounters.get(key) ?? null) : null,
@@ -3586,6 +3631,19 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
     return out;
   }
 
+  /** Litres the counter shows past the last booked position, which the next Sbros (or
+   *  the close) will book as 'lost' into the shift open THEN. That shift must start
+   *  before them: started on the live counter it has them in its sales but not in its
+   *  902 Δ — a station showed 57.30 L more sold than dispensed (2027-01-01, litres
+   *  pumped while the ERP was off). Above the silent cap nothing is booked mid-shift,
+   *  and an absurd gap is a wrong anchor — the live counter stands. */
+  private async unbookedGap(columnId: string, current902: number): Promise<number> {
+    const gap = (await this.anchoredGap(columnId, current902).catch(() => null))?.gap ?? 0;
+    if (gap <= ColumnsBusService.GAP_EPSILON_L || gap > ColumnsBusService.GAP_SANITY_CAP_L) return 0;
+    this.log.warn(`shift open: column ${columnId} has ${gap} L not booked yet (902 ${current902}) — the shift starts before them`);
+    return gap;
+  }
+
   /** Shift-OPEN counter snapshot. Every active column SHOULD deliver a positive
    *  902 — a hole in `pultCountersAtOpen` disables the shift wire-reconcile for
    *  that column for the WHOLE shift (2026-07-06: column 2's missing open key is
@@ -3610,8 +3668,9 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
       if (attempt > 0) await sleep(700);
       const read = await this.snapshotLifetimeCounters();
       out = { ...read, ...out }; // keep earlier good values, add new ones
-      if (activeCols.every((c) => out[c.id] != null)) return { counters: out, missing: [], numbers };
+      if (activeCols.every((c) => out[c.id] != null)) break;
     }
+    for (const id of Object.keys(out)) out[id] = +(out[id] - (await this.unbookedGap(id, out[id]))).toFixed(3);
     const missing = activeCols
       .filter((c) => out[c.id] == null)
       .map((c) => ({
@@ -3674,9 +3733,8 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
               // gap → lost row). Subtracting them re-bases the late reading
               // back to the OPEN moment, so the close reconcile keeps its full
               // sensitivity — without this, a fill that completed before the
-              // backfill read would be invisible to the shift reconcile. Any
-              // UNRECORDED fuel in the window inflates the baseline, so the
-              // reconcile can only under-claim (never mints phantom fuel).
+              // backfill read would be invisible to the shift reconcile. Litres
+              // not booked yet go into this shift too (see unbookedGap).
               const recorded = await this.sales
                 .litersByColumnForShift(shiftId)
                 .catch(() => ({}) as Record<string, number>);
@@ -3685,7 +3743,7 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
                 const cur = read[m.columnId];
                 if (cur == null) continue;
                 const rec = Number((recorded as Record<string, number>)[m.columnId] ?? 0);
-                const base = +(cur - rec).toFixed(3);
+                const base = +(cur - rec - (await this.unbookedGap(m.columnId, cur))).toFixed(3);
                 if (base > 0) add[m.columnId] = base;
                 else {
                   this.log.warn(

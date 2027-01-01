@@ -193,10 +193,18 @@ const snapPrice = (arr, code) => (arr ?? []).find((p) => p.fuelCode === code);
     return c && c.status !== 'filling' && !(Number(c.liveLiters) > 0) && !(Number(c.liveAmount) > 0) ? c : null;
   }, 10000, 500);
   check('…and the card is free again: nothing left waiting for Sbros', !!idle1, JSON.stringify(await column(n1.body.id)).slice(0, 300));
+  const lf = async () => (await column(n1.body.id))?.lastFill;
+  const kept = await lf();
+  check('…but still shows what was pumped: 5 L, 60385', Number(kept?.liters) === 5 && Number(kept?.amount) === 60385, JSON.stringify(kept));
+  await sleep(7000);
+  check('…until somebody clears it', Number((await lf())?.liters) === 5, JSON.stringify(await lf()));
+  const clr = await api('POST', `/columns/${n1.body.id}/clear-last-fill`);
+  check("the card's Sbros takes it off and books nothing", clr.status === 201 && (await lf()) === null && (await salesOf(1)).length === 2, JSON.stringify([clr.status, await lf()]));
 
   // ── the next order uses the new price and is not confused by the pump's old litres ──
   const f3 = await fill(n1.body, { litersTarget: 2 }, 2);
   check('ERP order: 2 L on nozzle 1 after the pult fill', !!f3.ok, f3.err);
+  check('an order saved on hang-up stays on the card too', !!(await waitFor(async () => Number((await lf())?.liters) === 2, 5000, 300)), JSON.stringify(await lf()));
   const s3 = await waitFor(async () => { const s = await salesOf(1); return s.length >= 3 ? s : null; }, 15000, 500);
   const newest = s3?.find((s) => Number(s.liters) === 2);
   check('sale: 2 L × 12077 = 24154', !!newest && Number(newest.amount) === 24154 && newest.reason === 'pos', JSON.stringify(s3));
@@ -274,12 +282,15 @@ const snapPrice = (arr, code) => (arr ?? []).find((p) => p.fuelCode === code);
   // ── an order stopped half way (STOP has not been tried on the real dispenser yet) ──
   const st = await api('POST', `/columns/${n2.body.id}/start-fill`, { litersTarget: 10, paymentMethod: 'cash' });
   const running = await waitFor(async () => { const c = await column(n2.body.id); return c && c.status === 'filling' && Number(c.liveLiters) >= 2 ? c : null; }, 40000, 300);
+  check('the next fill takes the last one off the card', !!running && running.lastFill === null, JSON.stringify(running?.lastFill));
   const stop = await api('POST', `/columns/${n2.body.id}/stop-fill`);
   const halted = await waitFor(async () => { const c = await column(n2.body.id); return c && c.status !== 'filling' ? c : null; }, 15000, 300);
   await sleep(1500);
   const sbStop = await api('POST', `/columns/${n2.body.id}/sbros`, { paymentMethod: 'cash' });
   check('an order of 10 L is stopped half way and saved', st.status < 300 && !!running && stop.status < 300 && !!halted && sbStop.status < 300,
     JSON.stringify([st.status, !!running, stop.status, stop.body, !!halted, sbStop.status, sbStop.body]).slice(0, 400));
+  const afterSb = await column(n2.body.id);
+  check("the operator's own Sbros leaves nothing on the card", !!afterSb && afterSb.lastFill === null, JSON.stringify(afterSb?.lastFill));
   const sStop = await waitFor(async () => { const x = await salesOf(2); return x.length >= 2 ? x : null; }, 15000, 500);
   const part = sStop?.find((x) => String(x.shiftId) === String(shift2.body.id));
   const lp = Number(part?.liters);
