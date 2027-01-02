@@ -821,7 +821,7 @@ export default function Sales() {
                         )}
                       </td>
                     )}
-                    <td className="text-right text-mono">{Number(s.liters).toFixed(2)}</td>
+                    <td className="text-right text-mono">{Number(s.liters).toFixed(3)}</td>
                     <td className="text-right text-mono">{Number(s.amount).toLocaleString()}</td>
                     <td className="text-right text-mono">
                       {Number(s.pricePerLiter).toLocaleString()}

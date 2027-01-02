@@ -156,13 +156,13 @@ const snapPrice = (arr, code) => (arr ?? []).find((p) => p.fuelCode === code);
     JSON.stringify(s1));
   check(`the sale carries the pump's totalizer after the fill (${(TOTAL1 + 10).toFixed(3)})`, s1 && near(s1[0].lifetimeCounterL, TOTAL1 + 10), JSON.stringify(s1?.[0]?.lifetimeCounterL));
 
-  // ── order in so'm: goes out as floored litres, money = litres × ERP price ──
+  // ── order in so'm: goes out as floored millilitres, booked at the sum that was paid ──
   const f2 = await fill(n2.body, { amountTarget: 50000 }, 3.69);
   check("ERP order: 50 000 so'm on nozzle 2", !!f2.ok, f2.err);
   const s2 = await waitFor(async () => { const s = await salesOf(2); return s.length ? s : null; }, 15000, 500);
   const l2 = Number(s2?.[0]?.liters);
-  check("sale: the litres of 50 000 so'm at 13500, never more money than paid",
-    s2?.length === 1 && l2 > 3.69 && l2 <= 50000 / 13500 && Number(s2[0].amount) === Math.round(l2 * 13500) && Number(s2[0].amount) <= 50000 &&
+  check("sale: the litres of 50 000 so'm at 13500, booked at 50 000 (was 49 950)",
+    s2?.length === 1 && l2 === 3.703 && Number(s2[0].amount) === 50000 &&
       s2[0].fuelCode === 'AI-95' && String(s2[0].tankId) === String(t2.body.id),
     JSON.stringify(s2));
 
@@ -238,7 +238,7 @@ const snapPrice = (arr, code) => (arr ?? []).find((p) => p.fuelCode === code);
   check('reconcile preview totals: nothing unaccounted', near(preview?.totalDiff, 0) && near(preview?.totalDispensed, 17 + l2), JSON.stringify({ d: preview?.totalDispensed, r: preview?.totalRecorded, diff: preview?.totalDiff }));
 
   const detail = (await api('GET', `/shifts/${shift.body.id}`)).body;
-  const money = 120000 + 60385 + 24154 + Math.round(l2 * 13500);
+  const money = 120000 + 60385 + 24154 + 50000;
   check('shift detail before close: 4 sales, the litres and the money add up',
     Number(detail?.totalTransactions) === 4 && near(detail?.totalLiters, 17 + l2) && Number(detail?.totalAmount) === money,
     JSON.stringify({ c: detail?.totalTransactions, l: detail?.totalLiters, a: detail?.totalAmount, want: [4, 17 + l2, money] }));

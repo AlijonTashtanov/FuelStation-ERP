@@ -1,3 +1,4 @@
+import { amountFor, litersForSum } from '../pump/units';
 import { BadRequestException, BeforeApplicationShutdown, forwardRef, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { In, IsNull } from 'typeorm';
 import { FuelColumn } from '../column.entity';
@@ -280,7 +281,8 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
     current902: number,
     fillL = 0,
   ): Promise<{ gap: number; anchor: number; recordedAfter: number; anchorSaleId?: string; anchorAt?: string } | null> {
-    const last = await this.sales.lastSale902(columnId).catch(() => null);
+    const col = await this.repo.findOne({ where: { id: columnId } });
+    const last = await this.sales.lastSale902(columnId, col?.counterFromSaleId).catch(() => null);
     let anchor: number | null = null;
     let recordedAfter = 0;
     if (last) {
@@ -289,7 +291,6 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
       // sale whose own 902 read failed, so it couldn't be the anchor itself).
       recordedAfter = await this.sales.litersAfterSaleForColumn(columnId, last.id).catch(() => 0);
     } else {
-      const col = await this.repo.findOne({ where: { id: columnId } });
       anchor = col?.lastLifetimeCounterL != null ? Number(col.lastLifetimeCounterL) : null;
     }
     if (anchor == null) return null;
@@ -752,6 +753,101 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
     return { ok: true, columnId: id, newBaseline, resolvedDrops: open.length, event };
   }
 
+  /** Columns page: the row's address / port now leads to ANOTHER nozzle. Everything known
+   *  of the old nozzle's 902 stops counting here — measured against the new counter it
+   *  booked the difference of the two as 'lost' fuel, or had the new one refused as
+   *  implausible (a station, 2027-01-01). The new reading is taken by adoptCounter(),
+   *  once the nozzle answers. Call with the old driver closed. */
+  async startCounterAnew(before: FuelColumn, now: FuelColumn, user: { id: string; name: string }): Promise<void> {
+    const id = String(before.id);
+    const last = await this.sales.lastSale902(id, before.counterFromSaleId).catch(() => null);
+    const old = last?.l902 ?? (before.lastLifetimeCounterL != null ? Number(before.lastLifetimeCounterL) : null);
+    this.pendingReconcile.delete(this.dkey(id));
+    await this.runWrite(id, async () =>
+      this.repo.update(
+        { id },
+        {
+          counterFromSaleId: await this.sales.maxSaleId(id),
+          lastLifetimeCounterL: null,
+          lastLifetimeCounterAt: null,
+          lastLifetimeSeen: null,
+          lastLifetimeSeenAt: null,
+        },
+      ),
+    );
+    const shift = await this.shifts.getCurrentOpenShift().catch(() => null);
+    if (shift) await this.shifts.setOpenCounter(shift.id, id, null);
+    const where = (c: FuelColumn) => `${c.comPort || '—'} / ${c.deviceAddress}`;
+    await this.cdeRepo.save(
+      this.cdeRepo.create({
+        columnId: id,
+        columnNumber: before.number,
+        shiftId: shift?.id ?? null,
+        operatorId: shift?.operatorId ?? null,
+        operatorName: shift?.operatorName ?? null,
+        saleId: last?.id ?? null,
+        type: 'board_replaced',
+        severity: 'info',
+        lifetimeBefore: old,
+        lifetimeAfter: null, // adoptCounter() fills it in
+        detail: `Boshqa pistolet ulandi: ${where(before)} → ${where(now)}. 902: ${old ?? '—'} L → hali o'qilmadi.`,
+        resolvedAt: new Date(),
+        resolvedById: user.id ?? null,
+        resolvedByName: user.name ?? null,
+      }),
+    );
+    this.log.warn(`column ${before.number}: now another nozzle (${where(before)} → ${where(now)}) by ${user.name}, old 902 ${old ?? '—'}`);
+  }
+
+  private adopting = new Set<string>();
+
+  /** The other half of startCounterAnew(): read the new nozzle's 902 at clean idle, make it
+   *  the baseline, and re-base the open shift so that what it sold so far stays equal to
+   *  its counter Δ. Runs on every connect; a row that waits for nothing returns at once. */
+  private async adoptCounter(columnId: string): Promise<void> {
+    const key = this.dkey(columnId);
+    if (this.adopting.has(key)) return;
+    this.adopting.add(key);
+    try {
+      for (let i = 0; i < 40; i++) {
+        const col = await this.repo.findOne({ where: { id: columnId } });
+        if (col?.counterFromSaleId == null) return;
+        const event = await this.cdeRepo.findOne({
+          where: { columnId, type: 'board_replaced', lifetimeAfter: IsNull() },
+          order: { id: 'DESC' },
+        });
+        const shift = await this.shifts.getCurrentOpenShift().catch(() => null);
+        const noOpen = !!shift && (await this.shifts.get(shift.id))?.pultCountersAtOpen?.[columnId] == null;
+        if (!event && !noOpen) return;
+        if (i > 0) await new Promise((r) => setTimeout(r, 1500));
+        const a = this.drivers.get(key);
+        if (!a) return; // gone again — the next connect comes back here
+        const busy = () => this.hasUnfinishedFill(columnId) || this.saleBookingInFlight(columnId);
+        if (busy()) continue;
+        const current = await this.readTrustedCounter(columnId, a.driver);
+        if (current == null || busy() || this.drivers.get(key) !== a) continue;
+        if (col.lastLifetimeCounterL == null) await this.stamp902(columnId, current);
+        if (shift && noOpen) {
+          const sold = Number((await this.sales.litersByColumnForShift(shift.id))[columnId] ?? 0);
+          await this.shifts.setOpenCounter(shift.id, columnId, +(current - sold).toFixed(3));
+        }
+        if (event) {
+          event.lifetimeAfter = current;
+          event.deltaL = event.lifetimeBefore != null ? +(current - Number(event.lifetimeBefore)).toFixed(3) : null;
+          event.detail = (event.detail ?? '').replace("hali o'qilmadi", `${current} L`);
+          await this.cdeRepo.save(event);
+          if (shift && event.resolvedById) {
+            await this.shifts.addComment(shift.id, event.resolvedById, `№${col.number}: ${event.detail}`);
+          }
+        }
+        this.log.log(`column ${col.number}: counts from the new nozzle's 902 = ${current} L`);
+        return;
+      }
+    } finally {
+      this.adopting.delete(key);
+    }
+  }
+
   /**
    * Shift-level reconciliation — the source of truth for "did all dispensed fuel
    * get recorded?". Per column it compares the 902 (lifetime) ADVANCE since the
@@ -838,9 +934,10 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
     let totalRecordedAmount = 0;
     let totalDiff = 0;
     // Iterate the columns captured at shift-open (those with a baseline). A
-    // column that didn't have an open snapshot can't be reconciled by delta.
-    for (const id of Object.keys(open)) {
-      const o = Number(open[id]);
+    // column that didn't have an open snapshot can't be reconciled by delta — it is
+    // listed all the same when it sold, or its money is missing from the total.
+    for (const id of new Set([...Object.keys(open), ...Object.keys(recordedByCol).filter((k) => numById.has(k))])) {
+      const o = Number(open[id] ?? NaN);
       const c = current ? Number(cur[id] ?? NaN) : Number(cur[id] ?? NaN);
       const recorded = +Number(recordedByCol[id] ?? 0).toFixed(3);
       const recordedAmount = Math.round(Number(amountByCol[id] ?? 0));
@@ -1610,11 +1707,11 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
                 payments: attrib?.payments ?? null,
                 liters: c.liters,
                 // Derive the amount from the LOCKED per-liter (ppl) so the row is
-                // always internally consistent (amount === liters × pricePerLiter)
+                // always internally consistent (amount === amountFor(liters, pricePerLiter))
                 // even if the settings price changed while the fill sat on the
                 // tablo. Trusting the driver's live `c.amount` could persist a
                 // value priced at the NEW rate against the OLD pricePerLiter.
-                amount: Math.round(Number(c.liters) * ppl),
+                amount: amountFor(Number(c.liters), ppl),
                 pricePerLiter: ppl,
                 // Map the driver's mechanical outcome to the DB's source-of-command
                 // taxonomy: 'pult_initiated' → 'trk' (column did it), anything else
@@ -1769,6 +1866,9 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
       if (this.failedColumns.delete(key)) {
         this.log.log(`column ${column.number} (${path}) connected`);
       }
+      void runWithTenant(tenantDb, () =>
+        runWithFillial(column.fillialId ?? null, false, () => this.adoptCounter(column.id)),
+      ).catch((e) => this.log.warn(`adoptCounter column ${column.number}: ${(e as Error).message}`));
       // NB: wire-gap reconciliation is NOT run inline here on connect — on
       // UZSG-1 firmware the whole-litre lifetime register can return wrong-slot values
       // during/after Pusk (phantom 250-300 L "gaps"). Instead `pendingReconcile`
@@ -1781,6 +1881,8 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
       // Real-only: a column whose port can't open is not connected. Drop it so
       // it isn't treated as an open driver (e.g. by setPriceAll). Log once per
       // column so the 10s reconnect sweep doesn't spam the error log.
+      // Unless the row was edited meanwhile: the entry is then the NEW driver, alive.
+      if (this.drivers.get(key)?.driver !== driver) throw err;
       this.drivers.delete(key);
       await this.repo.update({ id: column.id }, { connected: false }).catch(() => undefined);
       if (!this.failedColumns.has(key)) {
@@ -1871,11 +1973,9 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
       if (!(ppl > 0)) {
         throw new BadRequestException('Narx (1 L) sozlanmagan — summa litrga aylantirilmaydi');
       }
-      // Floor to 0.01 L (10 ml) so the dose never exceeds the paid amount and
-      // matches the frontend preview exactly (e.g. 100000 ÷ price → 13.280 L,
-      // not rounded-up 13.286). The wire protocol resolves to 1 ml, so 0.01 L
-      // is comfortably representable.
-      litersTarget = Math.floor((Number(opts.amount) / ppl) * 100) / 100;
+      // Whole millilitres, floored: never more than was paid for, and amountFor()
+      // books such a fill at the sum itself. A pump that presets in 0.01 L floors on.
+      litersTarget = litersForSum(Number(opts.amount), ppl);
       this.log.log(`startFill column №${col.number}: ${opts.amount} so'm ÷ ${ppl} so'm/L = ${litersTarget} L`);
     }
     // Safety floor: any computed dose under 0.05 L (=50 ml) is almost certainly
@@ -2554,7 +2654,7 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
   /** The same live preview when the operator types a SUM (protocol v1.3). The pump
    *  shows the sum as a sum dose under exactly the conditions startFilling() uses for
    *  a sum order; under any other it shows the litres the sum buys — floored to
-   *  0.01 L, the litres startFilling() and the dialog compute — as before. */
+   *  1 ml, the litres startFilling() and the dialog compute — as before. */
   async previewLoadAmount(columnId: string, amount: number) {
     const a = this.drivers.get(this.dkey(columnId));
     if (!a) throw new BadRequestException('Kolonka ulanmagan');
@@ -2571,7 +2671,7 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
       wirePrice > 0 &&
       wirePrice === ppl;
     if (asSum) return a.driver.previewLoadAmount(som, ppl);
-    return a.driver.previewLoadLiters(Math.floor((som / ppl) * 100) / 100);
+    return a.driver.previewLoadLiters(litersForSum(som, ppl));
   }
 
   /** Clear a preview-armed dose (НАБОР exit / «to'liq quyish» toggle) — a plain
@@ -2694,7 +2794,7 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
    *  run for a few seconds after the FSM is already idle, and a button-mode
    *  Sbros in that window can re-open the firmware's post-Sbros "902 reads 0"
    *  window (see readTrustedCounter). */
-  private saleBookingInFlight(columnId: string): boolean {
+  saleBookingInFlight(columnId: string): boolean {
     return (this.completionsInFlight.get(this.dkey(columnId))?.size ?? 0) > 0;
   }
 
@@ -3787,25 +3887,33 @@ export class ColumnsBusService implements OnModuleInit, BeforeApplicationShutdow
    *  never be blocked by a pump hiccup, but a missing key would leave the shift
    *  row incomplete and skip that column's close reconcile. For a column whose
    *  live read failed, fall back to its last known accounted position
-   *  (max of last sale's 902 and the reconcile baseline) — that value is ≤ the
-   *  true counter, so the reconcile can only UNDER-claim (never mints phantom
-   *  lost fuel), and the open→close chain stays continuous for the next shift. */
-  async snapshotLifetimeCountersForClose(): Promise<{ counters: Record<string, number>; fallback: number[] }> {
+   *  (max of last sale's 902 + the sales booked after it, the reconcile baseline
+   *  and the shift's own open value) — that value is ≤ the true counter, so the
+   *  reconcile can only UNDER-claim (never mints phantom lost fuel), and the
+   *  open→close chain stays continuous for the next shift.
+   *  Walks the active ROWS, not the live drivers: a silent pump has no driver at all
+   *  (see `lost`), and a shift closed with its dispensers switched off was left
+   *  without their close values (2027-01-01). */
+  async snapshotLifetimeCountersForClose(
+    openCounters?: Record<string, number> | null,
+  ): Promise<{ counters: Record<string, number>; fallback: number[] }> {
     const out = await this.snapshotLifetimeCounters();
     const fallback: number[] = []; // column №s whose value is the anchor, not a live read
-    for (const [, a] of this.tenantDrivers()) {
-      if (out[a.columnId] != null) continue;
-      const last = await this.sales.lastSale902(a.columnId).catch(() => null);
-      const col = await this.repo.findOne({ where: { id: a.columnId } }).catch(() => null);
-      const fb = Math.max(
-        last?.l902 ?? 0,
-        col?.lastLifetimeCounterL != null ? Number(col.lastLifetimeCounterL) : 0,
-      );
+    const cols = await this.repo.find({ where: { active: true }, order: { number: 'ASC' } });
+    for (const col of cols) {
+      if (out[col.id] != null) continue;
+      const last = await this.sales.lastSale902(col.id, col.counterFromSaleId).catch(() => null);
+      const after = last ? await this.sales.litersAfterSaleForColumn(col.id, last.id).catch(() => 0) : 0;
+      const fb = +Math.max(
+        last ? last.l902 + after : 0,
+        Number(col.lastLifetimeCounterL ?? 0),
+        Number(openCounters?.[col.id] ?? 0),
+      ).toFixed(3);
       if (fb > 0) {
-        out[a.columnId] = fb;
-        fallback.push(a.columnNumber);
+        out[col.id] = fb;
+        fallback.push(col.number);
         this.log.warn(
-          `snapshotLifetimeCountersForClose column ${a.columnNumber}: live 902 read failed — ` +
+          `snapshotLifetimeCountersForClose column ${col.number}: live 902 read failed — ` +
             `snapshot filled from last accounted position ${fb} L`,
         );
       }

@@ -1,9 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  Badge, Box, Button, Card, Dialog, Flex, Grid, Heading, IconButton, Select, Switch, Tabs, Text, TextField, Tooltip,
-} from '@radix-ui/themes';
+import { Badge, Box, Button, Card, Dialog, Flex, Grid, Heading, IconButton, Select, Switch, Tabs, Text, TextField, Tooltip, Callout, RadioGroup } from '@radix-ui/themes';
 import { api } from '@/api/client';
 import { fmt902 } from '@/utils/format';
 import NumberField from '@/components/NumberField';
@@ -101,6 +99,8 @@ export default function Columns() {
   // Pult 902 (lifetime L) captured by the last "test connection" in this modal.
   // Shown to the operator and saved to the column's lastLifetimeCounterL baseline.
   const [testedLifetime, setTestedLifetime] = useState<number | null>(null);
+  // A new address / port: another physical nozzle (its own 902), or the same one?
+  const [otherNozzle, setOtherNozzle] = useState<boolean | null>(null);
   // Sbros (hard reset) from the edit modal — sends the pump's real Sbros.
   const [sbrosing, setSbrosing] = useState(false);
   const [sbrosConfirm, setSbrosConfirm] = useState(false);
@@ -272,9 +272,21 @@ export default function Columns() {
       c ?? { number: list.length + 1, name: '', comPort: '', baudRate: 9600, deviceAddress: 1, active: true, protocol: 'dart' },
     );
     setTestedLifetime(null);
+    setOtherNozzle(null);
     setSbrosConfirm(false);
     setDlg(true);
   };
+
+  // Asked only of a row that has a counter to lose. The ERP cannot tell by the figures:
+  // two nozzles may stand a few dozen litres apart.
+  const editRow = editId ? list.find((c) => c.id === editId) : undefined;
+  const askNozzle =
+    !!editRow?.comPort &&
+    editRow.lastLifetimeCounterL != null &&
+    form.protocol === 'dart' &&
+    !!form.comPort &&
+    ((Number(form.deviceAddress) || 1) !== Number(editRow.deviceAddress) ||
+      form.comPort.toUpperCase() !== editRow.comPort.toUpperCase());
 
   const save = () => {
     if (!form.name) { toast.error(t('common.error'), t('common.enterName')); return; }
@@ -284,6 +296,7 @@ export default function Columns() {
     if (form.comPort && !/^(COM\d{1,3}|SIM\d{1,3}|\/dev\/[A-Za-z0-9_-]+)$/i.test(form.comPort)) {
       toast.error(t('common.error'), t('columns.invalidComPort')); return;
     }
+    if (askNozzle && otherNozzle == null) { toast.error(t('common.error'), t('columns.nozzleAskFirst')); return; }
     // Only persist a 902 baseline that was just read via the test button —
     // omit it otherwise so we never clobber the stored value with nothing.
     const baseline = testedLifetime != null ? { lastLifetimeCounterL: testedLifetime } : {};
@@ -310,7 +323,7 @@ export default function Columns() {
       // sent, so the backend keeps the existing/default values.
       updateMut.mutate({
         id: editId,
-        payload: { name: form.name, comPort: form.comPort, ...fuel, ...baseline, ...identity },
+        payload: { name: form.name, comPort: form.comPort, ...fuel, ...baseline, ...identity, ...(askNozzle ? { otherNozzle } : {}) },
       });
     } else {
       createMut.mutate({
@@ -911,6 +924,20 @@ export default function Columns() {
               </Select.Root>
               {form.protocol === 'dart' && <span className="azs-form-hint">Wayne DART (RS-485, 9600 8-O-1)</span>}
             </div>
+            {askNozzle && (
+              <Callout.Root color="amber">
+                <div>
+                  <Text as="div" weight="bold" mb="2">{t('columns.nozzleAsk')}</Text>
+                  <RadioGroup.Root
+                    value={otherNozzle == null ? '' : otherNozzle ? 'other' : 'same'}
+                    onValueChange={(v) => setOtherNozzle(v === 'other')}
+                  >
+                    <RadioGroup.Item value="other">{t('columns.nozzleOther')}</RadioGroup.Item>
+                    <RadioGroup.Item value="same">{t('columns.nozzleSame')}</RadioGroup.Item>
+                  </RadioGroup.Root>
+                </div>
+              </Callout.Root>
+            )}
             {testedLifetime != null && (
               <Flex justify="between" align="center">
                 <Text size="2" color="gray">902 ({t('common.lifetimeCounter')})</Text>

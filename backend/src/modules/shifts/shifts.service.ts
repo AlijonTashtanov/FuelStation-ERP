@@ -367,6 +367,19 @@ export class ShiftsService {
     return this.repo.save(s);
   }
 
+  /** Replace ONE nozzle's open 902 in an OPEN shift (null takes it out): the row now
+   *  points at another nozzle. Unlike mergeOpenCounters it may be negative — the new
+   *  counter less the litres the shift had already sold through the old one. */
+  async setOpenCounter(shiftId: string, columnId: string, value: number | null): Promise<void> {
+    const s = await this.repo.findOne({ where: { id: shiftId } });
+    if (!s || s.status !== 'open') return;
+    const next = { ...(s.pultCountersAtOpen ?? {}) };
+    if (value == null) delete next[columnId];
+    else next[columnId] = value;
+    s.pultCountersAtOpen = next;
+    await this.repo.save(s);
+  }
+
   async closePrecheck(shiftId: string) {
     const s = await this.get(shiftId);
     if (!s || s.status !== 'open') throw new BadRequestException('Shift not open');
@@ -455,7 +468,7 @@ export class ShiftsService {
       // last ACCOUNTED counter position instead of a hole, so the close
       // reconcile still runs (it can only under-claim, never mint phantom
       // fuel) and the open→close counter chain stays continuous.
-      this.bus.snapshotLifetimeCountersForClose(),
+      this.bus.snapshotLifetimeCountersForClose(s.pultCountersAtOpen),
       5000,
       { counters: {} as Record<string, number>, fallback: [] as number[] },
     );
@@ -541,6 +554,14 @@ export class ShiftsService {
     fresh.pricesAtClose = closeFuel.prices;
     fresh.pultCountersAtClose = pultCountersAtClose;
     const saved = await this.repo.save(fresh);
+    // A close value that is not a reading of the pump must say so on the shift.
+    if (closeSnap.fallback.length > 0) {
+      const nums = closeSnap.fallback.map((n) => `№${n}`).join(', ');
+      const body = `⚠ ${nums}: yopilishda 902 kolonkadan o'qilmadi, oxirgi yozilgan qiymat olindi.`;
+      await this.cmt
+        .save(this.cmt.create({ shiftId, authorId: userId, authorName: u?.fullName ?? 'system', body }))
+        .catch((e) => this.log.warn(`shift #${shiftId} 902 note failed: ${(e as Error).message}`));
+    }
     // warn when a column's close value is the anchor fallback (not a live 902):
     // its unbooked litres were NOT reconciled here and surface in the next shift.
     const closeLine =

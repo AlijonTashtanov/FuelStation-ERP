@@ -24,6 +24,15 @@ export function fmt902(n: number | string | null | undefined): string {
   });
 }
 
+/** The backend's amountFor (columns/pump/units.ts). Money for a fill: litres × the locked per-litre price, whole so'm. A fill ordered by SUM
+ *  ends on the last whole millilitre the sum buys (30 000 at 13 000 → 2.307 L = 29 991), so
+ *  a round sum less than ONE millilitre above the litres IS the sum that was paid. */
+export function saleAmount(liters: number, somPerLiter: number): number {
+  const exact = (Math.round(liters * 1000) * somPerLiter) / 1000;
+  const paid = Math.ceil(exact / 500) * 500;
+  return paid - exact < somPerLiter / 1000 ? paid : Math.round(exact);
+}
+
 /** Format a date/time without seconds — e.g. "18.06.2026, 14:35". Returns '—' for empty input. */
 export function fmtDateTime(d: string | number | Date | null | undefined): string {
   if (!d) return '—';

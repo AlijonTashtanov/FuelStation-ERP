@@ -62,6 +62,9 @@ export class UpdateColumnDto {
   @IsOptional() @IsInt() @Min(1) @Max(16) nozzleNumber?: number | null;
   @IsOptional() @IsString() fuelTypeId?: string | null;
   @IsOptional() @IsString() tankId?: string | null;
+  /** With a new address / port: it is a DIFFERENT physical nozzle, with its own 902
+   *  (false / absent = the same nozzle, its address was changed). */
+  @IsOptional() @IsBoolean() otherNozzle?: boolean;
   /** See CreateColumnDto.lastLifetimeCounterL. */
   @IsOptional() @IsNumber() @Min(0) lastLifetimeCounterL?: number;
   @IsOptional() @IsString() @Length(0, 64) serialNumber?: string;

@@ -40,6 +40,7 @@ import {
   DLE,
 } from '../src/modules/columns/pump/dart/dart-codec';
 import { FakeDartLine, FakeDartPump } from '../src/modules/columns/pump/dart/dart-sim-line';
+import { amountFor, litersForSum } from '../src/modules/columns/pump/units';
 import { isLpgDevicePort } from '../src/modules/columns/pump/pump-driver.factory';
 
 let passed = 0;
@@ -74,6 +75,11 @@ async function throws(fn: () => Promise<unknown>): Promise<string | null> {
 const PRICES = [11500, 11500, 13200, 13200, 12800, 12800];
 
 async function main(): Promise<void> {
+  // ── 0. Money ──────────────────────────────────────────────────────────────
+  // Real fills ordered by sum at the pump (a station, 2027-01-02, 13 000 so'm/L): litres by the meter → the sum paid.
+  const paid: Array<[number, number]> = [[2.307, 30000], [3.846, 50000], [5.384, 70000], [6.923, 90000], [7.692, 100000], [11.538, 150000], [15.384, 200000], [10, 130000]];
+  check('a fill ordered by sum is booked at that sum (was 30 030, 99 970, 150 020 …)', paid.every(([l, som]) => amountFor(l, 13000) === som && litersForSum(som, 13000) === l));
+  check('…any other fill at litres × price', amountFor(33.717, 13000) === 438321 && amountFor(5, 12077) === 60385);
   // ── 1. Codec ──────────────────────────────────────────────────────────────
   console.log('codec');
   check('CRC-16/KERMIT check value', crc16(Buffer.from('123456789'), 'kermit') === 0x2189);

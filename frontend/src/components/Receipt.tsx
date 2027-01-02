@@ -329,7 +329,7 @@ export default function Receipt({
 
           <div className="rcpt-divider" />
 
-          <Row label={t('common.liters')} value={`${num(data.liters).toFixed(2)} L`} />
+          <Row label={t('common.liters')} value={`${num(data.liters).toFixed(3)} L`} />
           <Row label={`${t('common.price')}/L`} value={money(pplShown)} />
 
           <div className="rcpt-divider-solid" />

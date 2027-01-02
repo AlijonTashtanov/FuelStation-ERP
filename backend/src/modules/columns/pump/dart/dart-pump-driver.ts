@@ -49,7 +49,7 @@ import type {
   TestResult,
 } from '../pump-events';
 import { CODE_NAMES, StatusCode } from '../status-codes';
-import { amountFor } from '../units';
+import { amountFor, roundLiters } from '../units';
 import { DartBus, serialDartLink, type DartEndpoint, type DartLinkFactory } from './dart-bus';
 import {
   Dc,
@@ -84,7 +84,6 @@ const TOTAL_DECIMALS = envInt('DART_TOTAL_DECIMALS', 3);
 const AUTO_AUTHORIZE = String(process.env.DART_AUTO_AUTHORIZE ?? 'on').toLowerCase() !== 'off';
 
 const scale = (decimals: number) => 10 ** decimals;
-const round2 = (v: number) => Math.round(v * 100) / 100;
 
 interface Order {
   /** true = nobody ordered it in the ERP (attendant-started / found running). */
@@ -281,6 +280,9 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
     void bus.send(this.pump, [cdCommand(Dcc.RETURN_STATUS)]);
     const answered = await this.waitFor(() => this.online, 4000);
     if (!answered) {
+      // close() came while we waited and has given our place on the bus back already —
+      // a second release would close the line under the other nozzles.
+      if (this.bus !== bus) throw new Error(`${this.session.comPort}: DART address ${this.pump} closed while connecting`);
       this.bus = null;
       await bus.release(this);
       throw new Error(
@@ -653,7 +655,7 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
       const step = scale(VOLUME_DECIMALS);
       const liters =
         opts.liters != null
-          ? Math.round(opts.liters * step) / step
+          ? Math.floor(opts.liters * step + 1e-6) / step
           : opts.amount
             ? Math.floor((opts.amount / priceLock) * step) / step
             : opts.safetyCapLiters;
@@ -787,7 +789,7 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
     if (await this.askFill()) {
       await this.waitFor(() => this.fillInfoAt >= before, 1000);
     }
-    const liters = round2(this.liters);
+    const liters = roundLiters(this.liters);
     const priceLock = this.order?.priceLock || this.ledgerSom || this.priceSom || this.seedSom;
     if (!(await this.resetPump())) {
       return {
@@ -1097,7 +1099,7 @@ export class DartPumpDriver extends EventEmitter implements IPumpDriver, DartEnd
       this.emit('needsOrder', { on: this.lastNeedsOrder });
     }
     const showing = this.status === PumpStatus.FILLING || this.onDisplay;
-    const liters = showing ? round2(this.liters) : 0;
+    const liters = showing ? roundLiters(this.liters) : 0;
     const price = this.order?.priceLock || this.ledgerSom || this.priceSom || this.seedSom;
     const tick: PumpTick = { liters, amount: amountFor(liters, price), state: this.liveState };
     const l = this.lastTick;

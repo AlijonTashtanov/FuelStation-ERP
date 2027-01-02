@@ -60,13 +60,23 @@ export class SalesService {
     return (row as any)?.id ?? null;
   }
 
+  /** The newest sale of a column by INSERTION order (0 = none). */
+  async maxSaleId(columnId: string): Promise<string> {
+    const row = await this.repo
+      .createQueryBuilder('s')
+      .select('MAX(s.id)', 'id')
+      .where('s.columnId = :c', { c: columnId })
+      .getRawOne<{ id: string | number | null }>();
+    return String(row?.id ?? 0);
+  }
+
   /** The most recent sale on a column that carries a 902 reading — the anchor the
    *  Sbros-time / reconnect gap reconcile measures from. Returns its id + 902 so
    *  the caller can compute `gap = current902 − l902 − (litres of sales inserted
    *  strictly AFTER this row, by id)`. Anchoring on the last RECORDED sale
    *  (not the `fuel_columns` baseline + a timestamp window) avoids the boundary
    *  double-subtraction that under-reported the gap. Null if none. */
-  async lastSale902(columnId: string): Promise<{ id: string; l902: number; soldAt: string } | null> {
+  async lastSale902(columnId: string, afterSaleId?: string | number | null): Promise<{ id: string; l902: number; soldAt: string } | null> {
     const row = await this.repo
       .createQueryBuilder('s')
       .select(['s.id AS id', 's.lifetimeCounterL AS l902', 's.soldAt AS soldAt'])
@@ -80,6 +90,8 @@ export class SalesService {
       // sale; litersAfterSaleForColumn bridges the zero-stamped rows, so the
       // gap self-heals to the exact unrecorded litres at the next clean read.
       .andWhere('s.lifetimeCounterL > 0')
+      // Sales of the nozzle this row pointed at before (FuelColumn.counterFromSaleId).
+      .andWhere('s.id > :afterId', { afterId: afterSaleId ?? 0 })
       .orderBy('s.soldAt', 'DESC')
       // soldAt is datetime(0) — whole-second. At one Sbros the 'lost' sale and the
       // transaction share the same second; the transaction is inserted AFTER

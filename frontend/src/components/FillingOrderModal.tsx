@@ -24,7 +24,7 @@ import { useAuthStore } from '@/store/auth';
 import { openReceiptInNewTab } from '@/utils/receiptPrint';
 import type { ReceiptData } from '@/components/Receipt';
 import { PAY_METHOD } from '@/types';
-import { fmtLiveAmount, fmtLiveLiters } from '@/utils/format';
+import { fmtLiveAmount, fmtLiveLiters, saleAmount } from '@/utils/format';
 
 interface Column {
   id: string;
@@ -58,16 +58,20 @@ function groupThousandsDecimal(s: string): string {
   return `${groupThousands(s.slice(0, dot))}.${s.slice(dot + 1)}`;
 }
 
-/** Amount (so'm) → litres in the pump's 0.01 L steps. FLOOR by default, so the dose
- *  never exceeds the paid amount (100 000 ÷ 7 700 = 12.987 → 12.98). With Settings →
- *  «sumRoundUp» a remainder rounds UP instead (→ 12.99), so the tablo never shows less
+/** Amount (so'm) → litres, floored to the pump's 1 ml, so the dose never exceeds the paid
+ *  amount (100 000 ÷ 7 700 → 12.987) and the sale books that very sum. With Settings →
+ *  «sumRoundUp» a remainder rounds UP to 0.01 L instead (→ 12.99), so the tablo never shows less
  *  than the customer paid; the sale then books litres × price (100 023). The step check
  *  is integer arithmetic, so an exact multiple (77 000 → 10.00) never bumps to 10.01. */
 function litersForAmount(amount: number, pricePerLiter: number, roundUp: boolean): number {
+  if (!roundUp) return Math.floor((amount * 1000) / pricePerLiter) / 1000;
   const floored = Math.floor((amount / pricePerLiter) * 100);
-  const steps = roundUp && floored * pricePerLiter < amount * 100 ? floored + 1 : floored;
+  const steps = floored * pricePerLiter < amount * 100 ? floored + 1 : floored;
   return steps / 100;
 }
+
+/** 10 → "10.00", 3.846 → "3.846": the millilitres show only when there are any. */
+const fmtDose = (l: number) => l.toFixed(3).replace(/0$/, '');
 
 function FillingOrderModal({
   column,
@@ -496,14 +500,13 @@ function FillingOrderModal({
     };
     const l = parseFloat(normaliseDecimal(debLitersStr));
     if (mode === 'amount' && a > 0 && pricePerLiter > 0) {
-      // Pump doses in 0.01 L steps — floor to 2 decimals so the target never
-      // exceeds the paid amount (e.g. 100000 → 13.280 L, not rounded 13.286) —
-      // unless sumRoundUp bumps the remainder up (litersForAmount). Rounded up,
+      // Floored, the dose never exceeds the paid amount — unless sumRoundUp bumps
+      // the remainder up (litersForAmount). Rounded up,
       // the sale books litres × price, so every readout downstream (start toast,
       // card, split total, summary) carries THAT sum, not the typed one.
       const liters = litersForAmount(a, pricePerLiter, sumRoundUp);
       const floored = Math.floor((a / pricePerLiter) * 100) / 100;
-      if (liters > floored) {
+      if (sumRoundUp && liters > floored) {
         const amount = Math.round(liters * pricePerLiter);
         // The badge only when the booked sum differs from the typed one: an
         // overshoot under 0.5 so'm (89 000 at 7 699 → 11.56 L = 89 000.44) rounds
@@ -549,15 +552,14 @@ function FillingOrderModal({
   };
 
   // Split-payment derived state. The total is the amount the backend will
-  // actually book on completion — `round(liters × price)` — NOT the typed
-  // summa (amount-mode floors litres to 0.01 L, so they can differ by a few
-  // so'm). Matching it keeps the split summing to the sale total so it isn't
+  // actually book on completion (saleAmount), NOT the typed summa: they can
+  // differ (sumRoundUp, a sum that is not round). Matching it keeps the split summing to the sale total so it isn't
   // silently degraded to a single tender on the server.
   // A fill already on the tablo → the payment (single or split) applies to THAT
   // transaction, so the total is the dispensed amount, not the (disabled) input.
   const payTotal = fillOnTablo
     ? Math.round(Number(live.amount) || 0)
-    : Math.round(computed.liters * pricePerLiter) || 0;
+    : saleAmount(computed.liters, pricePerLiter) || 0;
   const splitRemainder = Math.max(0, payTotal - splitA1);
   // Split is always available: limit orders (known total), corporate clients, AND
   // full-fill. For full-fill the total isn't known until the fill ends, so the
@@ -688,7 +690,7 @@ function FillingOrderModal({
       const lines: string[] = [
         fullFill
           ? t('dashboard.fillFully')
-          : `${computed.liters.toFixed(2)} L · ${computed.amount.toLocaleString()}`,
+          : `${fmtDose(computed.liters)} L · ${computed.amount.toLocaleString()}`,
       ];
       if (clientId) {
         const name = clients.find((c) => c.id === clientId)?.name;
@@ -1090,7 +1092,7 @@ function FillingOrderModal({
                   <Text size="2" color="gray" as="div">
                     {t('common.liters')}
                   </Text>
-                  <Heading size="6">{completedSummary.liters.toFixed(2)}</Heading>
+                  <Heading size="6">{fmtDose(completedSummary.liters)}</Heading>
                 </div>
                 <div>
                   <Text size="2" color="gray" as="div">
@@ -1244,7 +1246,7 @@ function FillingOrderModal({
                           mode === 'liters'
                             ? groupThousandsDecimal(litersStr)
                             : computed.liters > 0
-                              ? computed.liters.toFixed(2)
+                              ? fmtDose(computed.liters)
                               : ''
                         }
                         onChange={(e) => {

@@ -261,7 +261,12 @@ export class ColumnsController {
 
   @Patch(':id')
   @RequirePermissions('columns.write')
-  async update(@Param('id') id: string, @Body() dto: UpdateColumnDto) {
+  async update(
+    @Param('id') id: string,
+    @Body() { otherNozzle, ...dto }: UpdateColumnDto,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('fullName') userName: string,
+  ) {
     // What the open driver was built from. A change of any of these needs a new
     // driver; anything else (name, tank, the terminal lock) leaves the live one alone.
     const link = (c: FuelColumn | null) =>
@@ -270,9 +275,13 @@ export class ColumnsController {
     const before = link(current);
     const next = { ...current, ...Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined)) } as FuelColumn;
     if (link(next) !== before && this.bus.hasUnfinishedFill(id)) throw new BadRequestException('column_not_idle');
+    if (otherNozzle && this.bus.saleBookingInFlight(id)) throw new BadRequestException('column_not_idle');
     const updated = await this.svc.update(id, dto);
     if (!updated.active || link(updated) !== before) await this.bus.closeColumn(id);
-    if (updated.active) await this.bus.openColumn(updated);
+    if (otherNozzle && current) await this.bus.startCounterAnew(current, updated, { id: userId, name: userName });
+    // A silent pump is no failed save: the row is stored, the sweep keeps trying, the
+    // card says «not connected» (openColumn has logged the reason).
+    if (updated.active) await this.bus.openColumn(updated).catch(() => undefined);
     // openColumn leaves a live column as it is — hand it the lock.
     if (dto.terminalFill !== undefined) this.bus.setTerminalFill(id, updated.terminalFill);
     return updated;

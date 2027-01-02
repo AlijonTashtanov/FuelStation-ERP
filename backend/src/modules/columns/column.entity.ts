@@ -149,4 +149,9 @@ export class FuelColumn extends BaseEntity {
 
   @Column({ type: 'datetime', nullable: true })
   lastLifetimeSeenAt: Date | null;
+
+  /** The row was pointed at ANOTHER nozzle: its sales up to this id were counted by the
+   *  old nozzle's 902, so none of them may anchor the counter chain. null = never. */
+  @Column({ type: 'bigint', nullable: true })
+  counterFromSaleId: string | null;
 }

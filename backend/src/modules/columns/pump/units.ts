@@ -39,7 +39,16 @@ export function somToKopecks(somPerLiter: number): number {
   return Math.round(somPerLiter * 100);
 }
 
-/** Money for a fill: litres × locked per-litre, rounded to whole so'm. */
+/** Money for a fill: litres × the locked per-litre price, whole so'm. A fill ordered by SUM
+ *  ends on the last whole millilitre the sum buys (30 000 at 13 000 → 2.307 L = 29 991), so
+ *  a round sum less than ONE millilitre above the litres IS the sum that was paid. */
 export function amountFor(liters: number, somPerLiter: number): number {
-  return Math.round(liters * somPerLiter);
+  const exact = (Math.round(liters * 1000) * somPerLiter) / 1000;
+  const paid = Math.ceil(exact / 500) * 500;
+  return paid - exact < somPerLiter / 1000 ? paid : Math.round(exact);
+}
+
+/** Litres a sum buys, in whole millilitres — never more than was paid for. */
+export function litersForSum(som: number, somPerLiter: number): number {
+  return Math.floor((som * ML_PER_LITER) / somPerLiter) / ML_PER_LITER;
 }
